@@ -322,10 +322,9 @@ function vModule(mod) {
     chips = kasAccounts().map(a => chip(a.name + " (per " + fmtDate(t) + ")", bal("Aset", all[a.code]))).join("") + chip("Pengeluaran bulan ini", sumT("spend"));
   }
   return `<section class="chips">${chips}</section>${mod === "pembelian" && !S.master.meta ? '<div class="banner">Master item belum diisi. Minta administrator mengisinya di Setting › Master Item.</div>' : ""}
-  ${mod === "pembelian" ? whPanel("purchase") : ""}
-  <section class="panel"><header><h2>${mod === "pembelian" ? "Purchase tercatat " + monthLabel(period()) : "Transaksi " + monthLabel(period())}</h2><div class="row">${mod === "pembelian" ? '<span class="hint">Purchase dibuat dari konfirmasi GR di PO Warehouse</span>' : newButtons(mod)}</div></header>
-    <div class="body row"><label for="q" class="muted">Cari</label><input id="q" type="search" placeholder="${mod === "pembelian" ? "No. PO, batch, supplier, kategori, atau item" : "No., kontak, atau keterangan"}" value="${esc(S.q)}" style="flex:1;max-width:340px"></div>
-    <div id="tbl"></div></section>`;
+  ${mod === "pembelian" ? whPanel("purchase") : `<section class="panel"><header><h2>Transaksi ${monthLabel(period())}</h2><div class="row">${newButtons(mod)}</div></header>
+    <div class="body row"><label for="q" class="muted">Cari</label><input id="q" type="search" placeholder="No., kontak, atau keterangan" value="${esc(S.q)}" style="flex:1;max-width:340px"></div>
+    <div id="tbl"></div></section>`}`;
 }
 /* ---------- Stok ---------- */
 // stok Bulk Order disimpan terpisah: BULK_<branch>_<batch>
@@ -929,20 +928,13 @@ function vPembayaran() {
     const p = payOf(x), paid = p ? num(p.total) : 0, diff = p ? paid - num(x.total) : 0;
     return `<td class="n">${fmt(x.total)}</td><td class="n">${p ? fmt(paid) : "—"}</td><td class="n">${diff ? (diff > 0 ? "+" : "") + fmt(diff) : "—"}</td>`; };
   return whPanel("payment") + `<section class="chips">${chip("Dibayar " + monthLabel(period()), paidRows.reduce((s, x) => s + num(x.total), 0))}${chip((bulk ? "Sisa belum dibayar (" : "Belum dibayar (") + unpaid.length + " PO)", unpaid.reduce((s, x) => s + outstanding(x), 0))}</section>
-  <section class="panel"><div class="body row" style="gap:14px">
-      <span class="row" style="gap:6px"><label for="pyBatch" class="muted">Batch</label>${batchPicker("pyBatch", S.pyBatch || "", { all: true })}</span>
-      <span class="row" style="gap:6px"><label for="pyPt" class="muted">Jenis pembayaran</label><select id="pyPt">${payTypeOpts(pf.pt)}</select></span>
-      <span class="row" style="gap:6px"><label for="pySt" class="muted">Status</label><select id="pySt">${statusOpts(pf.st)}</select></span>
-    </div></section>
-  <section class="panel"><header><h2>Daftar PO</h2><span class="hint">${pos.length} PO · klik <b>Bayar</b> pada PO yang akan dibayar${bulk ? " (boleh bertahap)" : ""}</span></header>
-    ${pos.length ? `<div class="tw"><table><thead><tr><th>Tanggal PO</th><th>Branch</th><th>Batch</th><th>No. PO</th><th>Supplier</th><th>Jenis pembayaran</th>${bulk ? "<th>Tipe order</th>" : ""}<th class="n">Total PO (Rp)</th><th class="n">Dibayar (Rp)</th><th class="n">${bulk ? "Sisa" : "Selisih"} (Rp)</th><th>Status</th><th></th></tr></thead><tbody>${posPg.rows.map(x => `<tr class="click" data-txn="${x.id}"><td>${fmtDate(x.date)}</td><td>${esc(x.branch || "—")}</td><td>${esc(bFull(x.batch) || "—")}</td><td style="white-space:nowrap">${esc(x.no)}</td><td>${esc(who_(x))}</td><td><span class="pill type">${esc(x.payType || "Full Payment")}</span></td>${bulk ? `<td>${esc(x.orderType || "Bahan Baku")}</td>` : ""}${rowCells(x)}<td>${statusPill(x)}</td><td>${canPayPO(x) ? `<button class="btn sm pri" data-pay="${x.id}">Bayar</button>` : ""}</td></tr>`).join("")}</tbody></table></div>${posPg.pager}` : '<div class="empty">Tidak ada PO untuk filter ini.</div>'}
-  </section>
   <section class="panel"><header><h2>Riwayat pembayaran ${monthLabel(period())}</h2></header>
     ${paidRows.length ? `<div class="tw"><table><thead><tr><th>Tanggal</th><th>Branch</th><th>No.</th><th>Jenis</th><th>Untuk</th><th>Supplier</th><th class="n">Jumlah (Rp)</th></tr></thead><tbody>${paidPg.rows.map(x => `<tr class="click" data-txn="${x.id}"><td>${fmtDate(x.date)}</td><td>${esc(x.branch || "—")}</td><td>${esc(x.no)}</td><td><span class="pill type">${esc(x.payType || "Full Payment")}</span></td><td>${esc(x.refNo || x.no)}</td><td>${esc(who_(x))}</td><td class="n">${fmt(x.total)}</td></tr>`).join("")}</tbody></table></div>${paidPg.pager}` : '<div class="empty">Belum ada pembayaran di periode ini.</div>'}
   </section>`;
 }
 const chip = (l, v) => `<div class="chip"><span>${esc(l)}</span><b>${rp(v)}</b></div>`;
 function renderModuleTable(mod) {
+  if (!$("#tbl")) return;
   const [f, t] = monthRange(period()); const q = S.q.toLowerCase();
   const rows = TX().filter(x => TYPES[x.type]?.module === mod && x.date >= f && x.date <= t)
     .filter(x => !q || [x.no, x.memo, batchOf(x), contactName(x.contactId), x.contactName, ...(x.items || []).map(i => (i.kategori || "") + " " + (i.desc || ""))].join(" ").toLowerCase().includes(q)).sort(byDateDesc);
