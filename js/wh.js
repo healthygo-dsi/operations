@@ -4,15 +4,17 @@
  * Dimuat SETELAH app.js, access.js, batch.js, report.js. */
 "use strict";
 
-S.wh = { page: null, key: "", at: 0, loading: false, err: "", st: "In Progress", q: "", pg: 1, detail: {}, sync: null, draft: {}, status: {}, stAt: 0 };
+S.wh = { page: null, key: "", at: 0, loading: false, err: "", st: "Open", stBy: { purchase: "Open", payment: "Pending Payment" }, q: "", pg: 1, detail: {}, sync: null, draft: {}, status: {}, stAt: 0 };
 const WH_FROM = "2026-01-01";   // PO sejak 1 Jan 2026 tampil; sebelum 1 Nov otomatis Closed
 // status PO untuk tombol Bayar: diambil per No PO yang ada di Purchase (cache)
-/* Status PO: Open = belum ada GR · In Progress = sudah ada GR, belum lengkap/belum lunas · Closed = semua item ber-GR & semua GR lunas.
+/* Status PO: Open = belum ada GR · In Progress = sudah ada GR, belum semua item ber-GR / tanggal kedatangan belum lengkap
+   · Pending Payment = lengkap & tanggal terisi, menunggu Finance · Closed = semua GR lunas.
    S.wh.status[noPo] = { s: status, g: semua item sudah ber-GR } */
 const whInfo = noPo => { const r = (S.wh.page && S.wh.page.rows || []).find(x => x.no_po === noPo); return r ? { s: r.status, g: !!r.all_gr } : (S.wh.status[noPo] || null); };
 const whStatusOf = noPo => (whInfo(noPo) || {}).s || "";
 const whAllGr = noPo => !!(whInfo(noPo) || {}).g;
-const whPill = st => `<span class="pill ${st === "Closed" ? "ok" : st === "In Progress" ? "type" : "due"}">${esc(st)}</span>`;
+const whPill = st => `<span class="pill ${st === "Closed" ? "ok" : st === "Open" ? "type" : "due"}">${esc(st)}</span>`;
+const WH_STATUSES = ["Open", "In Progress", "Pending Payment", "Closed"];
 function whLoadStatus(force) {
   if (!S.db || !S.db.whStatus || S.wh.stLoading) return;
   const nos = [...new Set(S.txns.filter(t => t.type === "bill" && t.whPo).map(t => t.whPo))];
@@ -56,13 +58,14 @@ function whSyncLine() {
 
 /* ---- panel daftar PO WH (dipakai di Purchase & Payment) ---- */
 function whPanel(mode) {
-  if ((mode === "payment" && S.wh.st === "Perlu diisi") || (mode !== "payment" && S.wh.st === "Belum lunas")) { S.wh.st = "In Progress"; S.wh.pg = 1; }
+  const m = mode === "payment" ? "payment" : "purchase";
+  if (S.wh.st !== S.wh.stBy[m]) { S.wh.st = S.wh.stBy[m]; S.wh.pg = 1; }   // purchasing default Open, finance default Pending Payment
   whLoad(false); whLoadStatus(false);
   const w = S.wh, opt = (v, l, cur) => `<option value="${v}" ${v === cur ? "selected" : ""}>${l}</option>`;
   const head = `<section class="panel"><header><h2>PO Warehouse</h2><span class="hint">${mode === "payment" ? "Klik PO, lalu klik Lunas pada GR. Bisa dibayar bila semua item PO sudah ber-GR dan tanggal kedatangan sudah diisi." : "Klik PO, isi tanggal kedatangan tiap GR (Inbound), lalu Simpan. Item GR otomatis tercatat sebagai Purchase."}</span>
       <button class="btn sm" id="whReload">${w.loading ? "Memuat…" : "Muat ulang"}</button></header>
     <div class="body row" style="gap:12px;flex-wrap:wrap">
-      <span class="row" style="gap:6px"><label for="whSt" class="muted">Status</label><select id="whSt">${opt("All", "All", w.st)}${opt("Open", "Open (belum ada GR)", w.st)}${opt("In Progress", "In Progress (sudah ada GR)", w.st)}${opt("Closed", "Closed (lengkap & lunas)", w.st)}${mode === "payment" ? opt("Belum lunas", "Belum lunas", w.st) : opt("Perlu diisi", "Perlu diisi tgl kedatangan", w.st)}</select></span>
+      <span class="row" style="gap:6px"><label for="whSt" class="muted">Status</label><select id="whSt">${opt("All", "All", w.st)}${WH_STATUSES.map(k => opt(k, k, w.st)).join("")}</select></span>
       <input id="whQ" placeholder="Cari No PO / supplier…" value="${esc(w.q)}" style="max-width:260px" aria-label="Cari PO Warehouse">
       ${isAdmin() ? `<span class="hint">${whSyncLine()}</span>` : ""}
     </div>`;
@@ -222,7 +225,7 @@ document.addEventListener("click", e => {
   if (el.id === "bmAdd") { const api = $("#bmNewApi").value.trim(); if (!api) return toast("Isi nama branch di API."); return bmapSave(api, $("#bmNewBranch").value); }
 });
 document.addEventListener("change", e => {
-  if (e.target.id === "whSt") { S.wh.st = e.target.value; S.wh.pg = 1; render(); }
+  if (e.target.id === "whSt") { S.wh.st = e.target.value; S.wh.stBy[["pembayaran", "b_pembayaran"].includes(S.view) ? "payment" : "purchase"] = e.target.value; S.wh.pg = 1; render(); }
   if (e.target.dataset && e.target.dataset.whdate) { (S.wh.draft[e.target.dataset.whdate] = S.wh.draft[e.target.dataset.whdate] || {}).date = e.target.value; }
   if (e.target.id === "whPt") S.wh.draftPt = e.target.value;
 });
