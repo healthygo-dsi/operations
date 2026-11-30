@@ -299,7 +299,7 @@
     async whPage(o) { return (await q(sb.rpc("hg_wh_po_page", { p_from: o.from, p_status: o.status, p_q: o.q || "", p_kind: o.kind, p_branch: o.branch || "", p_limit: o.limit, p_offset: o.offset }))) || { total: 0, rows: [] }; },
     async whStatus(nos) { return (await q(sb.rpc("hg_wh_po_status", { p_nos: nos }))) || {}; },
     async whDetail(noPo) { return (await q(sb.rpc("hg_wh_po_detail", { p_no_po: noPo }))) || { po: [], gr: [] }; },
-    async confirmGr(nobuk, date, payType) { return q(sb.rpc("hg_confirm_gr", { p_nobuk: nobuk, p_arrival: date, p_pay_type: payType || "Full Payment" })); },
+    async setArrival(items, payType) { return q(sb.rpc("hg_set_arrival", { p_items: items, p_pay_type: payType || "Full Payment" })); },
     async unconfirmGr(nobuk) { return q(sb.rpc("hg_unconfirm_gr", { p_nobuk: nobuk })); },
     async whSyncStatus() { return (await q(sb.rpc("hg_wh_sync_status"))) || {}; },
     async bmapList() { return (await q(sb.from("branch_api_map").select("*").order("api_name"))) || []; },

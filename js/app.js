@@ -468,7 +468,8 @@ function rcInputs(branch, batch) {
 }
 function rcData(inp) {
   const { branch, batch } = inp; const z = () => Object.fromEntries(RC_COLS.map(c => [c, 0]));
-  const bills = S.txns.filter(t => t.type === "bill" && kindOf(t) === "single" && t.branch === branch && t.batch === batch);
+  // direct cost: GR Warehouse dihitung setelah tanggal kedatangan diisi purchasing
+  const bills = S.txns.filter(t => t.type === "bill" && kindOf(t) === "single" && t.branch === branch && t.batch === batch && (!t.whGr || t.arrival));
   const start = batchStart(batch), pp = batchPeriod(batch);
   const days = pp ? Array.from({ length: Math.round((new Date(pp.end) - new Date(pp.start)) / 864e5) + 1 }, (_, i) => addDays(pp.start, i)) : [];
   const rows = new Map(days.map(d => [d, { date: d, c: z(), total: 0, paid: 0, unpaid: 0 }]));
@@ -769,7 +770,7 @@ function vHome() {
 const ICONS = {"buy": "<path d=\"M3 4h2l2.5 11h10L20 7H7\"/><circle cx=\"9\" cy=\"19\" r=\"1.5\"/><circle cx=\"17\" cy=\"19\" r=\"1.5\"/>", "ok": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M8 12l3 3 5-6\"/>", "wait": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 7v5l3 2\"/>", "late": "<path d=\"M12 3l9 16H3z\"/><path d=\"M12 10v4M12 17v.5\"/>", "box": "<path d=\"M3 7l9-4 9 4-9 4z\"/><path d=\"M3 7v10l9 4 9-4V7M12 11v10\"/>", "pct": "<path d=\"M19 5L5 19\"/><circle cx=\"7\" cy=\"7\" r=\"2.5\"/><circle cx=\"17\" cy=\"17\" r=\"2.5\"/>", "layers": "<path d=\"M12 3l9 5-9 5-9-5z\"/><path d=\"M3 13l9 5 9-5\"/>", "coin": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .8-3 2s1.3 1.7 3 2 3 .8 3 2-1.3 2-3 2c-1.4 0-2.5-.5-3-1.5M12 6v12\"/>"};
 // Bulk Order boleh dicicil kapan saja (tidak dibatasi batch); Regular Order hanya PO di batch yang dibuka
 // PO Warehouse: dibayar per GR, hanya bila PO WH sudah Closed (semua item punya GR)
-const canPayPO = x => !!S.db && !isPaid(x) && canEditType("billpay", kindOf(x)) && (x.whPo ? whStatusOf(x.whPo) === "Closed" : (kindOf(x) === "bulk" || openBatches().includes(x.batch)));
+const canPayPO = x => !!S.db && !isPaid(x) && canEditType("billpay", kindOf(x)) && (x.whPo ? whStatusOf(x.whPo) === "Closed" && !!x.arrival : (kindOf(x) === "bulk" || openBatches().includes(x.batch)));
 const kpiCard = (cls, label, val, sub, ic) => `<div class="kpi ${cls}">${ic ? `<span class="ic"><svg viewBox="0 0 24 24">${ICONS[ic]}</svg></span>` : ""}<span>${label}</span><b>${val}</b><small>${sub}</small></div>`;
 const shortRp = v => { const a = Math.abs(v); return a >= 1e9 ? (v / 1e9).toLocaleString("id-ID", { maximumFractionDigits: 1 }) + " M" : a >= 1e6 ? (v / 1e6).toLocaleString("id-ID", { maximumFractionDigits: 1 }) + " jt" : a >= 1e3 ? Math.round(v / 1e3) + " rb" : String(Math.round(v)); };
 const niceMax = v => { if (v <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); const n = v / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p; };
@@ -927,7 +928,7 @@ function vPembayaran() {
   const rowCells = x => { if (bulk) { const pd = paidFor(x.id); return `<td class="n">${fmt(x.total)}</td><td class="n">${pd ? fmt(pd) : "—"}</td><td class="n">${outstanding(x) ? `<b>${fmt(outstanding(x))}</b>` : "—"}</td>`; }
     const p = payOf(x), paid = p ? num(p.total) : 0, diff = p ? paid - num(x.total) : 0;
     return `<td class="n">${fmt(x.total)}</td><td class="n">${p ? fmt(paid) : "—"}</td><td class="n">${diff ? (diff > 0 ? "+" : "") + fmt(diff) : "—"}</td>`; };
-  return whPanel("payment") + `<section class="chips">${chip("Dibayar " + monthLabel(period()), paidRows.reduce((s, x) => s + num(x.total), 0))}${chip((bulk ? "Sisa belum dibayar (" : "Belum dibayar (") + unpaid.length + " PO)", unpaid.reduce((s, x) => s + outstanding(x), 0))}</section>
+  return whPanel("payment") + `
   <section class="panel"><header><h2>Riwayat pembayaran ${monthLabel(period())}</h2></header>
     ${paidRows.length ? `<div class="tw"><table><thead><tr><th>Tanggal</th><th>Branch</th><th>No.</th><th>Jenis</th><th>Untuk</th><th>Supplier</th><th class="n">Jumlah (Rp)</th></tr></thead><tbody>${paidPg.rows.map(x => `<tr class="click" data-txn="${x.id}"><td>${fmtDate(x.date)}</td><td>${esc(x.branch || "—")}</td><td>${esc(x.no)}</td><td><span class="pill type">${esc(x.payType || "Full Payment")}</span></td><td>${esc(x.refNo || x.no)}</td><td>${esc(who_(x))}</td><td class="n">${fmt(x.total)}</td></tr>`).join("")}</tbody></table></div>${paidPg.pager}` : '<div class="empty">Belum ada pembayaran di periode ini.</div>'}
   </section>`;
@@ -1355,7 +1356,6 @@ function openDetail(id) {
   const canPay = isDoc && (t.type === "invoice" ? outstanding(t) > 0 && canEditType("custpay") : canPayPO(t));
   const locked = isDoc && payments.length;
   h += `<div class="formfoot"><span class="sum"></span>${canPay ? `<button class="btn pri" data-pay="${t.id}">${t.type === "invoice" ? "Terima pembayaran" : "Bayar tagihan"}</button>` : ""}
-    ${t.whGr && isAdmin() && !locked ? `<button class="btn" data-whun="${esc(t.whGr)}">Batalkan konfirmasi GR</button>` : ""}
     ${canW ? `<button class="btn danger" id="delTx" data-id="${t.id}" ${locked ? 'disabled title="Hapus pembayarannya dulu"' : ""}>Hapus transaksi</button>` : ""}<span class="err" id="fErr" role="alert">${locked ? "" : ""}</span></div>`;
   if (locked && canW) h += '<p class="hint">Transaksi ini sudah punya pembayaran. Hapus pembayarannya dulu bila ingin menghapus.</p>';
   F = null; openModal((kindOf(t) === "bulk" ? "Bulk Order · " : "") + TYPES[t.type]?.label + " " + t.no, h);

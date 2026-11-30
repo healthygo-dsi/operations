@@ -86,13 +86,14 @@ function whRenderModal() {
   const grQty = new Map(); d.gr.forEach(g => grQty.set(key(g.item_name), (grQty.get(key(g.item_name)) || 0) + num(g.qty)));
   const groups = new Map(); d.gr.forEach(g => { if (!groups.has(g.nobuk)) groups.set(g.nobuk, []); groups.get(g.nobuk).push(g); });
   const poItems = [...new Set(d.po.map(p => key(p.item_name)))], itemsGr = poItems.filter(k => grQty.has(k)).length;
-  const confirmed = [...groups.keys()].filter(nb => whRecords(noPo, nb).length).length;
+  const arrOf = nb => { const rr = whRecords(noPo, nb); return rr.length ? rr[0].arrival || "" : null; };   // null = GR sebelum 1 Nov (tidak dikelola)
+  const managed = [...groups.keys()].filter(nb => arrOf(nb) !== null), confirmed = managed.filter(nb => arrOf(nb)).length;
   const first = d.po[0] || {}, canConf = whCanConfirm() && mode !== "payment";
   let h = `<div class="dl"><div><span>Branch</span>${esc(r.branch || first.branch_api || "—")}</div><div><span>Batch tujuan</span>${esc(bFull(r.batch) || first.batch_api || "—")}</div>
     <div><span>Tanggal PO</span>${r.po_date ? fmtDate(r.po_date) : "—"}</div><div><span>Supplier</span>${esc(r.supplier || first.supplier || "—")}</div>
     <div><span>Status PO</span><span class="pill ${status === "Closed" ? "ok" : "due"}">${status}</span></div>
     <div><span>Item ber-GR</span><b>${itemsGr} dari ${poItems.length} item</b></div>
-    <div><span>Tanggal kedatangan</span><b>${confirmed} dari ${groups.size} GR terisi</b></div></div>
+    <div><span>Tanggal kedatangan</span><b>${managed.length ? confirmed + " dari " + managed.length + " GR terisi" : "—"}</b></div></div>
   <h3 style="font-size:14px">Item PO</h3><div class="tw"><table><thead><tr><th>Item</th><th>Kategori</th><th class="n">Qty PO</th><th>UOM</th><th class="n">Harga (Rp)</th><th class="n">Qty GR</th><th>GR</th></tr></thead><tbody>
     ${d.po.map(p => { const gq = grQty.get(key(p.item_name)); return `<tr><td>${esc(p.item_name)}</td><td>${esc(p.category || "—")}</td><td class="n">${fmtQty(p.qty)}</td><td>${esc(p.uom || "—")}</td><td class="n">${fmt(p.price)}</td><td class="n">${gq !== undefined ? fmtQty(gq) : "—"}</td><td>${gq !== undefined ? '<span class="pill ok">Ada GR</span>' : '<span class="pill due">Belum GR</span>'}</td></tr>`; }).join("")}
   </tbody></table></div>
@@ -105,26 +106,28 @@ function whRenderModal() {
       const recs = whRecords(noPo, nobuk), amt = lines.reduce((s, g) => s + num(g.amount ?? num(g.qty) * num(g.price)), 0);
       const grDate = String(lines[0].created_at || "").slice(0, 10), dr = S.wh.draft[nobuk] || {};
       const itemsCell = `<details><summary>${lines.length} item</summary><div class="hint">${lines.map(g => esc(g.item_name) + " · " + fmtQty(g.qty) + (g.uom ? " " + esc(g.uom) : "") + " · " + fmt(g.amount ?? num(g.qty) * num(g.price))).join("<br>")}</div></details>`;
-      const arrival = recs.length ? fmtDate(recs[0].arrival || recs[0].date)
-        : canConf ? `<input type="date" data-whdate="${esc(nobuk)}" value="${esc(dr.date !== undefined ? dr.date : grDate)}" aria-label="Tanggal kedatangan ${esc(nobuk)}">` : '<span class="muted">belum diisi</span>';
+      const arr = recs.length ? recs[0].arrival || "" : null, paidAny = recs.some(t => paidFor(t.id) > 0);
+      const arrival = arr === null ? '<span class="muted">sebelum 1 Nov</span>'
+        : canConf && (!paidAny || isAdmin()) ? `<input type="date" data-whdate="${esc(nobuk)}" value="${esc(dr.date !== undefined ? dr.date : arr || grDate)}" aria-label="Tanggal kedatangan ${esc(nobuk)}">`
+        : arr ? fmtDate(arr) : '<span class="muted">belum diisi</span>';
       h += `<tr><td style="white-space:nowrap"><b>${esc(nobuk)}</b></td><td>${grDate ? fmtDate(grDate) : "—"}</td><td>${itemsCell}</td><td class="n">${fmt(amt)}</td><td>${arrival}</td>`;
-      if (!pd) h += `<td>${recs.length ? '<span class="pill ok">Terisi</span>' + (isAdmin() && !recs.some(t => paidFor(t.id) > 0) ? ` <button class="btn sm" data-whun="${esc(nobuk)}">Batalkan</button>` : "") : '<span class="pill due">Belum diisi</span>'}</td></tr>`;
+      if (!pd) h += `<td>${arr === null ? '<span class="muted">—</span>' : arr ? '<span class="pill ok">Terisi</span>' : '<span class="pill due">Belum diisi</span>'}</td></tr>`;
       else {
         const unpaid = recs.filter(t => !isPaid(t)), payable = unpaid.filter(t => canPayPO(t));
         h += `<td>${recs.map(t => `<button class="btn sm" data-txn="${t.id}">${kindOf(t) === "bulk" ? "Bulk · " + esc(t.orderType || "Bahan Baku") : "Regular"} ${fmt(t.total)}</button>`).join(" ") || "—"}</td>
-          <td>${!recs.length ? '<span class="pill due">Belum diisi purchasing</span>' : unpaid.length ? '<span class="pill due">Belum lunas</span>' : '<span class="pill ok">Lunas</span>'}</td>
-          <td>${payable.length ? `<button class="btn sm pri" data-whlunas="${esc(nobuk)}">Lunas</button>` : unpaid.length && status !== "Closed" ? '<span class="hint">PO masih Open</span>' : ""}</td></tr>`;
+          <td>${arr === null ? '<span class="muted">sebelum 1 Nov</span>' : unpaid.length ? '<span class="pill due">Belum lunas</span>' : '<span class="pill ok">Lunas</span>'}</td>
+          <td>${payable.length ? `<button class="btn sm pri" data-whlunas="${esc(nobuk)}">Lunas</button>` : unpaid.length && status !== "Closed" ? '<span class="hint">PO masih Open</span>' : unpaid.length && !arr ? '<span class="hint">tgl kedatangan belum diisi</span>' : ""}</td></tr>`;
       }
     }
     h += "</tbody></table></div>";
-    const todo = [...groups.keys()].filter(nb => !whRecords(noPo, nb).length);
-    if (!pd && canConf && todo.length) h += `<div class="formfoot"><span class="row" style="gap:6px"><label class="muted" for="whPt">Jenis pembayaran</label>
+    const todo = managed.filter(nb => !arrOf(nb));
+    if (!pd && canConf && managed.length) h += `<div class="formfoot"><span class="row" style="gap:6px"><label class="muted" for="whPt">Jenis pembayaran</label>
         <select id="whPt">${PAY_TYPES.map(p => `<option ${S.wh.draftPt === p.key ? "selected" : ""}>${p.key}</option>`).join("")}</select></span>
-        <span class="sum">${todo.length} GR belum diisi</span><button class="btn pri" id="whSaveAll">Simpan tanggal kedatangan</button></div>`;
+        <span class="sum">${todo.length ? todo.length + " GR belum diisi" : "Semua GR sudah diisi (bisa diubah)"}</span><button class="btn pri" id="whSaveAll">Simpan tanggal kedatangan</button></div>`;
     const payAll = pd ? [...groups.keys()].flatMap(nb => whRecords(noPo, nb)).filter(t => !isPaid(t) && canPayPO(t)) : [];
     if (payAll.length > 1) h += `<div class="formfoot"><span class="sum">${payAll.length} purchase belum lunas · ${rp(payAll.reduce((s, t) => s + outstanding(t), 0))}</span><button class="btn pri" id="whLunasAll">Lunas semua</button></div>`;
   }
-  h += `<p class="hint">${mode === "payment" ? "Klik Lunas untuk mencatat pembayaran penuh GR itu (tanggal hari ini). Bisa dibayar setelah PO Closed (semua item punya GR) dan tanggal kedatangan diisi purchasing." : "Isi tanggal kedatangan tiap GR (otomatis tanggal GR, bisa diubah), lalu Simpan. Item GR tercatat sebagai Purchase pada batch tujuan PO. Item Packaging & Non Food, Asset & Equipment, serta PO branch DC masuk Bulk Order."}</p><span class="err" id="fErr" role="alert"></span>`;
+  h += `<p class="hint">${mode === "payment" ? "Klik Lunas untuk mencatat pembayaran penuh GR itu (tanggal hari ini). Bisa dibayar setelah PO Closed (semua item punya GR) dan tanggal kedatangan diisi purchasing." : "GR dari API Warehouse otomatis menjadi Purchase. Isi tanggal kedatangan tiap GR (otomatis tanggal GR, bisa diubah), lalu Simpan; GR yang sudah diisi masuk direct cost (Cost Recap). Item Packaging & Non Food, Asset & Equipment, serta PO branch DC masuk Bulk Order."}</p><span class="err" id="fErr" role="alert"></span>`;
   $("#mBody").innerHTML = h;
 }
 
@@ -132,12 +135,9 @@ function whRenderModal() {
 async function whSaveAll(btn) {
   const noPo = S.wh.openPo, inputs = [...document.querySelectorAll("#mBody [data-whdate]")].filter(i => i.value), pt = ($("#whPt") || {}).value || "Full Payment";
   if (!inputs.length) { $("#fErr").textContent = "Isi minimal satu tanggal kedatangan."; return; }
-  btn.disabled = true; let ok = 0; const errs = [];
-  for (const i of inputs) {
-    btn.textContent = `Menyimpan ${ok + errs.length + 1}/${inputs.length}…`;
-    try { await S.db.confirmGr(i.dataset.whdate, i.value, pt); ok++; delete S.wh.draft[i.dataset.whdate]; } catch (e) { errs.push(i.dataset.whdate + ": " + (e.message || e)); }
-  }
-  toast(ok + " GR tersimpan" + (errs.length ? ", " + errs.length + " gagal" : "") + ".");
+  btn.disabled = true; btn.textContent = "Menyimpan…"; const errs = [];
+  try { await S.db.setArrival(inputs.map(i => ({ nobuk: i.dataset.whdate, date: i.value })), pt); inputs.forEach(i => delete S.wh.draft[i.dataset.whdate]); toast(inputs.length + " GR tersimpan."); }
+  catch (e) { errs.push(e.message || String(e)); }
   await new Promise(r => setTimeout(r, 700)); whLoad(true); whLoadStatus(true);
   if (S.wh.openPo === noPo) { whRenderModal(); if (errs.length && $("#fErr")) $("#fErr").textContent = errs.join(" · "); }
 }
