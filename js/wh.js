@@ -57,7 +57,7 @@ function whPanel(mode) {
   const head = `<section class="panel"><header><h2>PO Warehouse</h2><span class="hint">${mode === "payment" ? "Klik PO, lalu klik Lunas pada GR. Bisa dibayar bila PO sudah Closed." : "Klik PO, isi tanggal kedatangan tiap GR (Inbound), lalu Simpan. Item GR otomatis tercatat sebagai Purchase."}</span>
       <button class="btn sm" id="whReload">${w.loading ? "Memuat…" : "Muat ulang"}</button></header>
     <div class="body row" style="gap:12px;flex-wrap:wrap">
-      <span class="row" style="gap:6px"><label for="whSt" class="muted">Status</label><select id="whSt">${opt("All", "All", w.st)}${opt("Open", "Open", w.st)}${opt("Closed", "Closed", w.st)}${mode === "payment" ? opt("Belum lunas", "Belum lunas", w.st) : opt("Perlu diisi", "Perlu diisi tgl kedatangan", w.st)}</select></span>
+      <span class="row" style="gap:6px"><label for="whSt" class="muted">Status</label><select id="whSt">${opt("All", "All", w.st)}${opt("Open", "Open", w.st)}${opt("Closed", "Closed", w.st)}${opt("Ada GR", "Sudah ada GR (min. 1)", w.st)}${opt("Open ada GR", "Open + sudah ada GR", w.st)}${mode === "payment" ? opt("Belum lunas", "Belum lunas", w.st) : opt("Perlu diisi", "Perlu diisi tgl kedatangan", w.st)}</select></span>
       <input id="whQ" placeholder="Cari No PO / supplier…" value="${esc(w.q)}" style="max-width:260px" aria-label="Cari PO Warehouse">
       ${isAdmin() ? `<span class="hint">${whSyncLine()}</span>` : ""}
     </div>`;
