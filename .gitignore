@@ -1,0 +1,3 @@
+supabase/
+*.sql
+.DS_Store
