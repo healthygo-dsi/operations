@@ -14,8 +14,15 @@ function whLoadStatus(force) {
   const missing = nos.filter(n => !(n in S.wh.status));
   if (!nos.length || (!force && !missing.length && Date.now() - S.wh.stAt < 120000)) return;
   S.wh.stLoading = true;
-  S.db.whStatus(force ? nos : missing).then(m => { Object.assign(S.wh.status, m); S.wh.stAt = Date.now(); })
-    .catch(() => {}).finally(() => { S.wh.stLoading = false; render(); });
+  const ask = force ? nos : missing;
+  // PO yang tidak ada di data Warehouse (lebih lama dari 1 Jan 2026) dianggap Closed; tandai supaya tidak ditanya berulang
+  ask.forEach(n => { if (!(n in S.wh.status)) S.wh.status[n] = "Closed"; });
+  S.wh.stAt = Date.now();
+  S.db.whStatus(ask).then(m => {
+    const changed = Object.keys(m).some(k => S.wh.status[k] !== m[k]);
+    Object.assign(S.wh.status, m);
+    if (changed) render();
+  }).catch(() => {}).finally(() => { S.wh.stLoading = false; });
 }
 const whRecords = (noPo, gr) => S.txns.filter(t => t.type === "bill" && t.whPo === noPo && (!gr || t.whGr === gr));
 const whCanConfirm = () => !!S.db && (canEditType("bill", "single") || canEditType("bill", "bulk"));
