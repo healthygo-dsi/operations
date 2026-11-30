@@ -4,10 +4,15 @@
  * Dimuat SETELAH app.js, access.js, batch.js, report.js. */
 "use strict";
 
-S.wh = { page: null, key: "", at: 0, loading: false, err: "", st: "Open", q: "", pg: 1, detail: {}, sync: null, draft: {}, status: {}, stAt: 0 };
+S.wh = { page: null, key: "", at: 0, loading: false, err: "", st: "In Progress", q: "", pg: 1, detail: {}, sync: null, draft: {}, status: {}, stAt: 0 };
 const WH_FROM = "2026-01-01";   // PO sejak 1 Jan 2026 tampil; sebelum 1 Nov otomatis Closed
 // status PO untuk tombol Bayar: diambil per No PO yang ada di Purchase (cache)
-const whStatusOf = noPo => { const r = (S.wh.page && S.wh.page.rows || []).find(x => x.no_po === noPo); return r ? r.status : (S.wh.status[noPo] || ""); };
+/* Status PO: Open = belum ada GR · In Progress = sudah ada GR, belum lengkap/belum lunas · Closed = semua item ber-GR & semua GR lunas.
+   S.wh.status[noPo] = { s: status, g: semua item sudah ber-GR } */
+const whInfo = noPo => { const r = (S.wh.page && S.wh.page.rows || []).find(x => x.no_po === noPo); return r ? { s: r.status, g: !!r.all_gr } : (S.wh.status[noPo] || null); };
+const whStatusOf = noPo => (whInfo(noPo) || {}).s || "";
+const whAllGr = noPo => !!(whInfo(noPo) || {}).g;
+const whPill = st => `<span class="pill ${st === "Closed" ? "ok" : st === "In Progress" ? "type" : "due"}">${esc(st)}</span>`;
 function whLoadStatus(force) {
   if (!S.db || !S.db.whStatus || S.wh.stLoading) return;
   const nos = [...new Set(S.txns.filter(t => t.type === "bill" && t.whPo).map(t => t.whPo))];
@@ -16,10 +21,10 @@ function whLoadStatus(force) {
   S.wh.stLoading = true;
   const ask = force ? nos : missing;
   // PO yang tidak ada di data Warehouse (lebih lama dari 1 Jan 2026) dianggap Closed; tandai supaya tidak ditanya berulang
-  ask.forEach(n => { if (!(n in S.wh.status)) S.wh.status[n] = "Closed"; });
+  ask.forEach(n => { if (!(n in S.wh.status)) S.wh.status[n] = { s: "Closed", g: true }; });
   S.wh.stAt = Date.now();
   S.db.whStatus(ask).then(m => {
-    const changed = Object.keys(m).some(k => S.wh.status[k] !== m[k]);
+    const changed = Object.keys(m).some(k => JSON.stringify(S.wh.status[k]) !== JSON.stringify(m[k]));
     Object.assign(S.wh.status, m);
     if (changed) render();
   }).catch(() => {}).finally(() => { S.wh.stLoading = false; });
@@ -34,7 +39,7 @@ function whLoad(force) {
   const key = JSON.stringify(o);
   if (S.wh.loading ? S.wh.loadingKey === key : (!force && S.wh.key === key && Date.now() - S.wh.at < 60000)) return;
   S.wh.loading = true; S.wh.loadingKey = key;
-  S.db.whPage(o).then(p => { if (S.wh.loadingKey !== key) return; S.wh.page = p; S.wh.key = key; S.wh.at = Date.now(); S.wh.err = ""; (p.rows || []).forEach(r => { S.wh.status[r.no_po] = r.status; }); })
+  S.db.whPage(o).then(p => { if (S.wh.loadingKey !== key) return; S.wh.page = p; S.wh.key = key; S.wh.at = Date.now(); S.wh.err = ""; (p.rows || []).forEach(r => { S.wh.status[r.no_po] = { s: r.status, g: !!r.all_gr }; }); })
     .catch(e => { S.wh.err = (e && e.message) || String(e); })
     .finally(() => { S.wh.loading = false; if (["pembelian", "b_pembelian", "pembayaran", "b_pembayaran"].includes(S.view) || whModalOpen()) render(); });
   if (isAdmin() && S.db.whSyncStatus) S.db.whSyncStatus().then(x => { S.wh.sync = x; }).catch(() => {});
@@ -51,13 +56,13 @@ function whSyncLine() {
 
 /* ---- panel daftar PO WH (dipakai di Purchase & Payment) ---- */
 function whPanel(mode) {
-  if ((mode === "payment" && S.wh.st === "Perlu diisi") || (mode !== "payment" && S.wh.st === "Belum lunas")) { S.wh.st = "Open"; S.wh.pg = 1; }
+  if ((mode === "payment" && S.wh.st === "Perlu diisi") || (mode !== "payment" && S.wh.st === "Belum lunas")) { S.wh.st = "In Progress"; S.wh.pg = 1; }
   whLoad(false); whLoadStatus(false);
   const w = S.wh, opt = (v, l, cur) => `<option value="${v}" ${v === cur ? "selected" : ""}>${l}</option>`;
-  const head = `<section class="panel"><header><h2>PO Warehouse</h2><span class="hint">${mode === "payment" ? "Klik PO, lalu klik Lunas pada GR. Bisa dibayar bila PO sudah Closed." : "Klik PO, isi tanggal kedatangan tiap GR (Inbound), lalu Simpan. Item GR otomatis tercatat sebagai Purchase."}</span>
+  const head = `<section class="panel"><header><h2>PO Warehouse</h2><span class="hint">${mode === "payment" ? "Klik PO, lalu klik Lunas pada GR. Bisa dibayar bila semua item PO sudah ber-GR dan tanggal kedatangan sudah diisi." : "Klik PO, isi tanggal kedatangan tiap GR (Inbound), lalu Simpan. Item GR otomatis tercatat sebagai Purchase."}</span>
       <button class="btn sm" id="whReload">${w.loading ? "Memuat…" : "Muat ulang"}</button></header>
     <div class="body row" style="gap:12px;flex-wrap:wrap">
-      <span class="row" style="gap:6px"><label for="whSt" class="muted">Status</label><select id="whSt">${opt("All", "All", w.st)}${opt("Open", "Open", w.st)}${opt("Closed", "Closed", w.st)}${opt("Ada GR", "Sudah ada GR (min. 1)", w.st)}${opt("Open ada GR", "Open + sudah ada GR", w.st)}${mode === "payment" ? opt("Belum lunas", "Belum lunas", w.st) : opt("Perlu diisi", "Perlu diisi tgl kedatangan", w.st)}</select></span>
+      <span class="row" style="gap:6px"><label for="whSt" class="muted">Status</label><select id="whSt">${opt("All", "All", w.st)}${opt("Open", "Open (belum ada GR)", w.st)}${opt("In Progress", "In Progress (sudah ada GR)", w.st)}${opt("Closed", "Closed (lengkap & lunas)", w.st)}${mode === "payment" ? opt("Belum lunas", "Belum lunas", w.st) : opt("Perlu diisi", "Perlu diisi tgl kedatangan", w.st)}</select></span>
       <input id="whQ" placeholder="Cari No PO / supplier…" value="${esc(w.q)}" style="max-width:260px" aria-label="Cari PO Warehouse">
       ${isAdmin() ? `<span class="hint">${whSyncLine()}</span>` : ""}
     </div>`;
@@ -74,7 +79,7 @@ function whPanel(mode) {
   return head + `<div class="tw"><table><thead><tr><th>Tanggal PO</th><th>No PO</th><th>Branch</th><th>Batch</th><th>Supplier</th><th class="n">Item ber-GR</th><th class="n">Tgl kedatangan terisi</th><th class="n">Nilai PO (Rp)</th>${mode === "payment" ? '<th class="n">Belum dibayar (Rp)</th>' : ""}<th>Status</th></tr></thead><tbody>
     ${pr.rows.map(r => `<tr class="click" data-whpo="${esc(r.no_po)}"><td>${fmtDate(r.po_date)}</td><td style="white-space:nowrap"><b>${esc(r.no_po)}</b></td><td>${esc(r.branch || "—")}</td><td>${esc(bFull(r.batch) || r.batch_api || "—")}</td><td>${esc(r.supplier || "—")}</td>
       <td class="n">${r.items_gr} / ${r.items}</td><td class="n">${r.confirmed} / ${r.gr_count}</td><td class="n">${fmt(r.po_amount)}</td>${mode === "payment" ? payCell(r) : ""}
-      <td><span class="pill ${r.status === "Closed" ? "ok" : "due"}">${r.status}</span></td></tr>`).join("")}
+      <td>${whPill(r.status)}</td></tr>`).join("")}
     </tbody></table></div>${pr.pager}</section>`;
 }
 
@@ -88,7 +93,7 @@ async function whOpen(noPo, mode) {
 }
 function whRenderModal() {
   const noPo = S.wh.openPo, d = S.wh.detail[noPo]; if (!d || !$("#mBody")) return;
-  const r = ((S.wh.page && S.wh.page.rows) || []).find(x => x.no_po === noPo) || S.wh.openRow || {}, status = whStatusOf(noPo) || r.status || "Open", mode = S.wh.openMode;
+  const r = ((S.wh.page && S.wh.page.rows) || []).find(x => x.no_po === noPo) || S.wh.openRow || {}, status = whStatusOf(noPo) || r.status || "Open", allGr = whAllGr(noPo) || !!r.all_gr, mode = S.wh.openMode;
   const key = s => String(s || "").trim().toLowerCase();
   const grQty = new Map(); d.gr.forEach(g => grQty.set(key(g.item_name), (grQty.get(key(g.item_name)) || 0) + num(g.qty)));
   const groups = new Map(); d.gr.forEach(g => { if (!groups.has(g.nobuk)) groups.set(g.nobuk, []); groups.get(g.nobuk).push(g); });
@@ -98,7 +103,7 @@ function whRenderModal() {
   const first = d.po[0] || {}, canConf = whCanConfirm() && mode !== "payment";
   let h = `<div class="dl"><div><span>Branch</span>${esc(r.branch || first.branch_api || "—")}</div><div><span>Batch tujuan</span>${esc(bFull(r.batch) || first.batch_api || "—")}</div>
     <div><span>Tanggal PO</span>${r.po_date ? fmtDate(r.po_date) : "—"}</div><div><span>Supplier</span>${esc(r.supplier || first.supplier || "—")}</div>
-    <div><span>Status PO</span><span class="pill ${status === "Closed" ? "ok" : "due"}">${status}</span></div>
+    <div><span>Status PO</span>${whPill(status)}</div>
     <div><span>Item ber-GR</span><b>${itemsGr} dari ${poItems.length} item</b></div>
     <div><span>Tanggal kedatangan</span><b>${managed.length ? confirmed + " dari " + managed.length + " GR terisi" : "—"}</b></div></div>
   <h3 style="font-size:14px">Item PO</h3><div class="tw"><table><thead><tr><th>Item</th><th>Kategori</th><th class="n">Qty PO</th><th>UOM</th><th class="n">Harga (Rp)</th><th class="n">Qty GR</th><th>GR</th></tr></thead><tbody>
@@ -123,7 +128,7 @@ function whRenderModal() {
         const unpaid = recs.filter(t => !isPaid(t)), payable = unpaid.filter(t => canPayPO(t));
         h += `<td>${recs.map(t => `<button class="btn sm" data-txn="${t.id}">${kindOf(t) === "bulk" ? "Bulk · " + esc(t.orderType || "Bahan Baku") : "Regular"} ${fmt(t.total)}</button>`).join(" ") || "—"}</td>
           <td>${arr === null ? '<span class="muted">sebelum 1 Nov</span>' : unpaid.length ? '<span class="pill due">Belum lunas</span>' : '<span class="pill ok">Lunas</span>'}</td>
-          <td>${payable.length ? `<button class="btn sm pri" data-whlunas="${esc(nobuk)}">Lunas</button>` : unpaid.length && status !== "Closed" ? '<span class="hint">PO masih Open</span>' : unpaid.length && !arr ? '<span class="hint">tgl kedatangan belum diisi</span>' : ""}</td></tr>`;
+          <td>${payable.length ? `<button class="btn sm pri" data-whlunas="${esc(nobuk)}">Lunas</button>` : unpaid.length && !allGr ? '<span class="hint">belum semua item ber-GR</span>' : unpaid.length && !arr ? '<span class="hint">tgl kedatangan belum diisi</span>' : ""}</td></tr>`;
       }
     }
     h += "</tbody></table></div>";
@@ -134,7 +139,7 @@ function whRenderModal() {
     const payAll = pd ? [...groups.keys()].flatMap(nb => whRecords(noPo, nb)).filter(t => !isPaid(t) && canPayPO(t)) : [];
     if (payAll.length > 1) h += `<div class="formfoot"><span class="sum">${payAll.length} purchase belum lunas · ${rp(payAll.reduce((s, t) => s + outstanding(t), 0))}</span><button class="btn pri" id="whLunasAll">Lunas semua</button></div>`;
   }
-  h += `<p class="hint">${mode === "payment" ? "Klik Lunas untuk mencatat pembayaran penuh GR itu (tanggal hari ini). Bisa dibayar setelah PO Closed (semua item punya GR) dan tanggal kedatangan diisi purchasing." : "GR dari API Warehouse otomatis menjadi Purchase. Isi tanggal kedatangan tiap GR (otomatis tanggal GR, bisa diubah), lalu Simpan; GR yang sudah diisi masuk direct cost (Cost Recap). Item Packaging & Non Food, Asset & Equipment, serta PO branch DC masuk Bulk Order."}</p><span class="err" id="fErr" role="alert"></span>`;
+  h += `<p class="hint">${mode === "payment" ? "Klik Lunas untuk mencatat pembayaran penuh GR itu (tanggal hari ini). Bisa dibayar setelah semua item PO punya GR dan tanggal kedatangan diisi purchasing. PO Closed setelah semua GR lunas." : "GR dari API Warehouse otomatis menjadi Purchase. Isi tanggal kedatangan tiap GR (otomatis tanggal GR, bisa diubah), lalu Simpan; GR yang sudah diisi masuk direct cost (Cost Recap). Item Packaging & Non Food, Asset & Equipment, serta PO branch DC masuk Bulk Order."}</p><span class="err" id="fErr" role="alert"></span>`;
   $("#mBody").innerHTML = h;
 }
 
