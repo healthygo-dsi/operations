@@ -4,17 +4,30 @@
  * Dimuat SETELAH app.js, access.js, batch.js, report.js. */
 "use strict";
 
-S.wh = { list: null, at: 0, loading: false, err: "", st: "Open", q: "", detail: {}, sync: null, draft: {} };
-const WH_FROM = "2026-11-01";
-const whStatusOf = noPo => { if (!S.wh.list) return ""; const r = S.wh.list.find(x => x.no_po === noPo); return r ? r.status : "Closed"; };   // PO lama (< 1 Nov) = Closed
+S.wh = { page: null, key: "", at: 0, loading: false, err: "", st: "Open", q: "", pg: 1, detail: {}, sync: null, draft: {}, status: {}, stAt: 0 };
+const WH_FROM = "2026-01-01";   // PO sejak 1 Jan 2026 tampil; sebelum 1 Nov otomatis Closed
+// status PO untuk tombol Bayar: diambil per No PO yang ada di Purchase (cache)
+const whStatusOf = noPo => { const r = (S.wh.page && S.wh.page.rows || []).find(x => x.no_po === noPo); return r ? r.status : (S.wh.status[noPo] || ""); };
+function whLoadStatus(force) {
+  if (!S.db || !S.db.whStatus || S.wh.stLoading) return;
+  const nos = [...new Set(S.txns.filter(t => t.type === "bill" && t.whPo).map(t => t.whPo))];
+  const missing = nos.filter(n => !(n in S.wh.status));
+  if (!nos.length || (!force && !missing.length && Date.now() - S.wh.stAt < 120000)) return;
+  S.wh.stLoading = true;
+  S.db.whStatus(force ? nos : missing).then(m => { Object.assign(S.wh.status, m); S.wh.stAt = Date.now(); })
+    .catch(() => {}).finally(() => { S.wh.stLoading = false; render(); });
+}
 const whRecords = (noPo, gr) => S.txns.filter(t => t.type === "bill" && t.whPo === noPo && (!gr || t.whGr === gr));
 const whCanConfirm = () => !!S.db && (canEditType("bill", "single") || canEditType("bill", "bulk"));
 
+const WH_PAGE = 50;
 function whLoad(force) {
-  if (!S.db || !S.db.whList || S.wh.loading) return;
-  if (!force && S.wh.list && Date.now() - S.wh.at < 60000) return;
-  S.wh.loading = true;
-  S.db.whList(WH_FROM).then(l => { S.wh.list = l; S.wh.at = Date.now(); S.wh.err = ""; })
+  if (!S.db || !S.db.whPage) return;
+  const o = { from: WH_FROM, status: S.wh.st, q: S.wh.q.trim(), kind: S.kind, branch: S.branch || "", limit: WH_PAGE, offset: (S.wh.pg - 1) * WH_PAGE };
+  const key = JSON.stringify(o);
+  if (S.wh.loading ? S.wh.loadingKey === key : (!force && S.wh.key === key && Date.now() - S.wh.at < 60000)) return;
+  S.wh.loading = true; S.wh.loadingKey = key;
+  S.db.whPage(o).then(p => { if (S.wh.loadingKey !== key) return; S.wh.page = p; S.wh.key = key; S.wh.at = Date.now(); S.wh.err = ""; (p.rows || []).forEach(r => { S.wh.status[r.no_po] = r.status; }); })
     .catch(e => { S.wh.err = (e && e.message) || String(e); })
     .finally(() => { S.wh.loading = false; if (["pembelian", "b_pembelian", "pembayaran", "b_pembayaran"].includes(S.view) || whModalOpen()) render(); });
   if (isAdmin() && S.db.whSyncStatus) S.db.whSyncStatus().then(x => { S.wh.sync = x; }).catch(() => {});
@@ -31,7 +44,7 @@ function whSyncLine() {
 
 /* ---- panel daftar PO WH (dipakai di Purchase & Payment) ---- */
 function whPanel(mode) {
-  whLoad(false);
+  whLoad(false); whLoadStatus(false);
   const w = S.wh, opt = (v, l, cur) => `<option value="${v}" ${v === cur ? "selected" : ""}>${l}</option>`;
   const head = `<section class="panel"><header><h2>PO Warehouse</h2><span class="hint">${mode === "payment" ? "Klik PO untuk melihat GR dan membayar per GR. Bayar hanya bisa bila PO sudah Closed." : "Klik PO, pilih No GR, isi tanggal kedatangan. Item GR otomatis tercatat sebagai Purchase."}</span>
       <button class="btn sm" id="whReload">${w.loading ? "Memuat…" : "Muat ulang"}</button></header>
@@ -41,12 +54,13 @@ function whPanel(mode) {
       ${isAdmin() ? `<span class="hint">${whSyncLine()}</span>` : ""}
     </div>`;
   if (w.err) return head + `<div class="banner" style="margin:0 18px 18px">Data PO Warehouse tidak bisa dimuat: ${esc(w.err)}</div></section>`;
-  if (!w.list) return head + '<div class="empty">Memuat PO Warehouse…</div></section>';
-  const q = w.q.trim().toLowerCase();
-  const rows = w.list.filter(r => (isBulk() ? r.has_bulk : r.has_regular) && (!S.branch || r.branch === S.branch) && (w.st === "All" || r.status === w.st)
-    && (!q || (r.no_po + " " + (r.supplier || "")).toLowerCase().includes(q)));
-  if (!rows.length) return head + `<div class="empty">${w.list.length ? "Tidak ada PO untuk filter ini." : "Belum ada data PO Warehouse (mulai 1 Nov 2026). Data masuk otomatis tiap jam setelah API key Warehouse diisi."}</div></section>`;
-  const pr = pgRows("wh_" + mode + "_" + S.kind, JSON.stringify([w.st, q, S.branch, w.list.length]), rows);
+  if (!w.page) return head + '<div class="empty">Memuat PO Warehouse…</div></section>';
+  const total = w.page.total || 0, pages = Math.max(1, Math.ceil(total / WH_PAGE));
+  if (!total) return head + `<div class="empty">${w.st !== "All" || w.q || S.branch ? "Tidak ada PO untuk filter ini." : "Belum ada data PO Warehouse. Data masuk otomatis tiap jam."}</div></section>`;
+  const pager = pages > 1 ? `<div class="pager row" style="gap:8px;padding:10px 18px;justify-content:flex-end"><span class="hint">${((w.pg - 1) * WH_PAGE + 1).toLocaleString("id-ID")}–${Math.min(w.pg * WH_PAGE, total).toLocaleString("id-ID")} dari ${total.toLocaleString("id-ID")} PO</span>
+      <button class="btn sm" data-whpg="${w.pg - 1}" ${w.pg <= 1 ? "disabled" : ""}>‹ Sebelumnya</button><span class="hint">Halaman ${w.pg} / ${pages}</span><button class="btn sm" data-whpg="${w.pg + 1}" ${w.pg >= pages ? "disabled" : ""}>Berikutnya ›</button></div>`
+    : `<div class="pager" style="padding:10px 18px"><span class="hint">${total} PO</span></div>`;
+  const pr = { rows: w.page.rows || [], pager };
   const payCell = r => { const recs = whRecords(r.no_po).filter(t => kindOf(t) === S.kind), un = recs.filter(t => !isPaid(t));
     return `<td class="n">${recs.length ? (un.length ? `<b>${fmt(un.reduce((s, t) => s + outstanding(t), 0))}</b>` : '<span class="pill ok">Lunas</span>') : "—"}</td>`; };
   return head + `<div class="tw"><table><thead><tr><th>Tanggal PO</th><th>No PO</th><th>Branch</th><th>Batch</th><th>Supplier</th><th class="n">Item ber-GR</th><th class="n">GR dikonfirmasi</th><th class="n">Nilai PO (Rp)</th>${mode === "payment" ? '<th class="n">Belum dibayar (Rp)</th>' : ""}<th>Status</th></tr></thead><tbody>
@@ -58,14 +72,15 @@ function whPanel(mode) {
 
 /* ---- isi satu PO: item + GR ---- */
 async function whOpen(noPo, mode) {
-  S.wh.openPo = noPo; S.wh.openMode = mode;
+  S.wh.openPo = noPo; S.wh.openMode = mode; S.wh.openRow = ((S.wh.page && S.wh.page.rows) || []).find(x => x.no_po === noPo) || null;
+  if (!S.wh.openRow && S.db.whStatus) S.db.whStatus([noPo]).then(m => { Object.assign(S.wh.status, m); if (whModalOpen()) whRenderModal(); }).catch(() => {});
   openModal("PO Warehouse " + noPo, '<div class="empty">Memuat…</div>');
   try { S.wh.detail[noPo] = await S.db.whDetail(noPo); } catch (e) { $("#mBody").innerHTML = `<div class="banner">${esc(e.message || e)}</div>`; return; }
   whRenderModal();
 }
 function whRenderModal() {
   const noPo = S.wh.openPo, d = S.wh.detail[noPo]; if (!d || !$("#mBody")) return;
-  const r = (S.wh.list || []).find(x => x.no_po === noPo) || {}, status = whStatusOf(noPo) || r.status || "Open", mode = S.wh.openMode;
+  const r = ((S.wh.page && S.wh.page.rows) || []).find(x => x.no_po === noPo) || S.wh.openRow || {}, status = whStatusOf(noPo) || r.status || "Open", mode = S.wh.openMode;
   const key = s => String(s || "").trim().toLowerCase();
   const grQty = new Map(); d.gr.forEach(g => grQty.set(key(g.item_name), (grQty.get(key(g.item_name)) || 0) + num(g.qty)));
   const groups = new Map(); d.gr.forEach(g => { if (!groups.has(g.nobuk)) groups.set(g.nobuk, []); groups.get(g.nobuk).push(g); });
@@ -110,7 +125,7 @@ async function whConfirm(btn) {
   try {
     const n = await S.db.confirmGr(nobuk, date, pt);
     toast("GR " + nobuk + " dikonfirmasi" + (n > 1 ? " (" + n + " catatan: Regular & Bulk)" : "") + ".");
-    await new Promise(r => setTimeout(r, 600)); whLoad(true); whRenderModal();
+    await new Promise(r => setTimeout(r, 600)); whLoad(true); whLoadStatus(true); whRenderModal();
   } catch (e) { $("#fErr").textContent = e.message || String(e); btn.disabled = false; btn.textContent = "Konfirmasi"; }
 }
 async function whUnconfirm(btn) {
@@ -123,7 +138,7 @@ async function whUnconfirm(btn) {
 // modal PO tetap segar saat data berubah (realtime konfirmasi / pembayaran)
 const whModalOpen = () => !$("#modal").hidden && S.wh.openPo && $("#mTitle").textContent === "PO Warehouse " + S.wh.openPo;
 const _whRender0 = render;
-render = function () { _whRender0.apply(this, arguments); if (whModalOpen() && !document.activeElement?.matches?.("[data-whdate],[data-whpt]")) whRenderModal(); };
+render = function () { _whRender0.apply(this, arguments); if (S.db && S.txns.length) whLoadStatus(false); if (whModalOpen() && !document.activeElement?.matches?.("[data-whdate],[data-whpt]")) whRenderModal(); };
 
 /* ---- padanan Branch API (Settings › Master Branch) ---- */
 function whBranchMapPanel() {
@@ -143,8 +158,9 @@ async function bmapSave(api, branch) {
 }
 
 document.addEventListener("click", e => {
-  const el = e.target.closest && e.target.closest("[data-whpo],[data-whconf],[data-whun],#whReload,[data-bmsave],[data-bmdel],#bmAdd");
+  const el = e.target.closest && e.target.closest("[data-whpo],[data-whconf],[data-whun],#whReload,[data-bmsave],[data-bmdel],#bmAdd,[data-whpg]");
   if (!el) return;
+  if (el.dataset.whpg) { S.wh.pg = Math.max(1, +el.dataset.whpg); whLoad(true); return render(); }
   if (el.dataset.whpo) return whOpen(el.dataset.whpo, ["pembayaran", "b_pembayaran"].includes(S.view) ? "payment" : "purchase");
   if (el.dataset.whconf) return whConfirm(el);
   if (el.dataset.whun) return whUnconfirm(el);
@@ -156,10 +172,11 @@ document.addEventListener("click", e => {
   if (el.id === "bmAdd") { const api = $("#bmNewApi").value.trim(); if (!api) return toast("Isi nama branch di API."); return bmapSave(api, $("#bmNewBranch").value); }
 });
 document.addEventListener("change", e => {
-  if (e.target.id === "whSt") { S.wh.st = e.target.value; render(); }
+  if (e.target.id === "whSt") { S.wh.st = e.target.value; S.wh.pg = 1; render(); }
   const k = e.target.dataset && (e.target.dataset.whdate || e.target.dataset.whpt);
   if (k) { const d = S.wh.draft[k] || (S.wh.draft[k] = {}); if (e.target.dataset.whdate) d.date = e.target.value; else d.pt = e.target.value; }
 });
 document.addEventListener("input", e => {
-  if (e.target.id === "whQ") { S.wh.q = e.target.value; const pos = e.target.selectionStart; render(); const n = $("#whQ"); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }
+  if (e.target.id === "whQ") { S.wh.q = e.target.value; S.wh.pg = 1; clearTimeout(S.wh.qT);
+    S.wh.qT = setTimeout(() => { const pos = ($("#whQ") || {}).selectionStart; render(); const n = $("#whQ"); if (n) { n.focus(); if (pos != null) n.setSelectionRange(pos, pos); } }, 400); }
 });
