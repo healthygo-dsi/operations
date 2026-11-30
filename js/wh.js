@@ -114,7 +114,7 @@ function whRenderModal() {
       ${lines.map(g => `<tr><td>${esc(g.item_name)}</td><td class="n">${fmtQty(g.qty)}</td><td>${esc(g.uom || "—")}</td><td class="n">${fmt(g.price)}</td><td class="n">${fmt(g.amount ?? num(g.qty) * num(g.price))}</td>${lines.some(x => x.serial_no) ? `<td>${esc(g.serial_no || "")}</td>` : ""}</tr>`).join("")}
       </tbody></table></div></div>`;
   }
-  h += `<p class="hint">${mode === "payment" ? "Pembayaran per GR. Tombol Bayar aktif setelah semua item PO punya GR (status Closed)." : "Setelah dikonfirmasi, item GR tercatat sebagai Purchase pada batch tujuan PO. Item Packaging/Asset dan PO branch DC (CK Bumbu) masuk Bulk Order."}</p><span class="err" id="fErr" role="alert"></span>`;
+  h += `<p class="hint">${mode === "payment" ? "Pembayaran per GR. Tombol Bayar aktif setelah semua item PO punya GR (status Closed)." : "Setelah dikonfirmasi, item GR tercatat sebagai Purchase pada batch tujuan PO. Item Packaging & Non Food, Asset & Equipment, serta PO branch DC (CK Bumbu) masuk Bulk Order."}</p><span class="err" id="fErr" role="alert"></span>`;
   $("#mBody").innerHTML = h;
 }
 

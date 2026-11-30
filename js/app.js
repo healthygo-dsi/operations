@@ -18,7 +18,8 @@ const PURCHASE_CATS = [
  * Regular Order: bahan baku harian (master item selain kategori Packaging & Asset), 1x bayar.
  * Bulk Order: tipe order Bahan Baku / Packaging / Asset, boleh dibayar bertahap. */
 const ORDER_TYPES = ["Bahan Baku", "Packaging", "Asset"];
-const catGroup = c => { const k = String(c || "").trim(); return /packag|kemasan/i.test(k) ? "Packaging" : /^as+ets?\b/i.test(k) ? "Asset" : "Bahan Baku"; };
+// kategori Non Food dihitung Packaging; Equipment (mis. Equipment Office) dihitung Asset
+const catGroup = c => { const k = String(c || "").trim(); return /packag|kemasan|non[ -]?food/i.test(k) ? "Packaging" : /^(as+ets?|equipment)/i.test(k) ? "Asset" : "Bahan Baku"; };
 const kindOf = t => (t && t.kind) === "bulk" ? "bulk" : "single";
 const isBulk = () => S.kind === "bulk";
 // tipe order -> cost center yang boleh dipilih
