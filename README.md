@@ -51,3 +51,13 @@ Semua pembatasan role & branch ditegakkan di database (RLS), bukan hanya di tamp
 - **Main Dashboard** (menu paling atas): ringkasan Regular Order + Bulk Order, per branch, dan daftar PO belum dibayar. Akses diatur di baris Main Dashboard (Akses per Role).
 - **Akses laporan**: Settings › Akses per Role › tabel *Akses laporan*, centang per menu & sub menu per role (Regular/Bulk: Purchase, Payment, Purchase Details; Administrator: Users). Menu Laporan tampil bila minimal satu dicentang.
 - Project lama: jalankan ulang `supabase/01-skema-dan-akses.sql`.
+
+## Tahap 3: PO Warehouse (API Warehouse lewat Supabase)
+
+- Supabase menarik API Warehouse (PR, PO, Inbound) **tiap jam**, 3 bulan terakhir; data tersimpan sejak 1 Jan 2026 (impor awal otomatis bertahap). API key disimpan sebagai secret `WAREHOUSE_API_KEY` di Supabase › Edge Functions › Secrets.
+- **Purchase** (Regular & Bulk): tidak ada lagi input PO manual. Buka **PO Warehouse** → klik PO → pada No GR isi **tanggal kedatangan** (+ jenis pembayaran) → **Konfirmasi**. Item GR otomatis tercatat sebagai Purchase pada **batch tujuan PO**. Item Packaging/Asset dan PO branch DC (CK Bumbu) masuk Bulk Order.
+- **Status PO**: Open sampai semua item PO punya GR, lalu Closed. PO sebelum 1 Nov 2026 selalu Closed. Filter All/Open/Closed (default Open).
+- **Payment**: PO Warehouse → klik PO → bayar **per GR**. Tombol Bayar hanya aktif bila PO sudah Closed.
+- Administrator bisa membatalkan konfirmasi GR yang belum dibayar.
+- Padanan nama branch API → Master Branch: Settings › Master Branch › Padanan Branch API Warehouse.
+- Spreadsheet PO PR GR: pakai `apps-script/SupabaseWarehouse.gs` (membaca dari Supabase, tanpa rate limit).

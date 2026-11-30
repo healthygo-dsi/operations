@@ -54,7 +54,7 @@
     const items = rs.map(r => ({ desc: r.item_name, acct: r.account_code, cat: r.cost_center, kategori: r.category, sku: r.sku, uom: r.uom,
       qty: N(r.qty), price: N(r.price), amount: N(r.amount), qtyBuy: N(r.qty_buy), uomBuy: r.uom_buy, conv: N(r.conversion) || 1, priceBuy: N(r.price_buy) }));
     const d = { type: "bill", no: h.po_no, date: h.po_date, branch: h.branch, batch: h.batch, contactId: E(h.vendor_id), contactName: h.vendor_name,
-      memo: h.memo, total: N(h.po_total), due: E(h.due_date), payType: h.payment_type || "Full Payment", kind: h.order_kind || "single", orderType: h.order_type || "", items, createdAt: h.created_at, createdBy: h.created_by };
+      memo: h.memo, total: N(h.po_total), due: E(h.due_date), payType: h.payment_type || "Full Payment", kind: h.order_kind || "single", orderType: h.order_type || "", whPo: h.wh_po_no || "", whGr: h.wh_gr_no || "", arrival: E(h.arrival_date), items, createdAt: h.created_at, createdBy: h.created_by };
     if (h.paid_direct) Object.assign(d, { paidDirect: true, payFrom: h.payment_method, payType: h.payment_type || "Full Payment", due: "" });
     d.lines = items.map(i => ({ acct: i.acct, debit: i.amount, credit: 0,
       memo: i.cat + " · " + (i.kategori ? i.kategori + " · " : "") + i.desc + " " + fq(i.qtyBuy) + " " + i.uomBuy + (i.uomBuy && i.uomBuy !== i.uom ? " (" + fq(i.qty) + " " + i.uom + ")" : "") }));
@@ -68,7 +68,7 @@
       due_date: d.due || null, memo: d.memo || "", po_total: N(d.total), category: i.kategori || "", sku: i.sku || "", item_name: i.desc || "",
       cost_center: i.cat || "", account_code: i.acct || "", qty_buy: i.qtyBuy ?? N(i.qty), uom_buy: i.uomBuy || i.uom || "", conversion: i.conv ?? 1,
       qty: N(i.qty), uom: i.uom || "", price_buy: i.priceBuy ?? N(i.price), price: N(i.price), amount: N(i.amount),
-      created_at: d.createdAt || null, created_by: d.createdBy || null, order_kind: d.kind === "bulk" ? "bulk" : "single", order_type: d.orderType || "" }));
+      created_at: d.createdAt || null, created_by: d.createdBy || null, order_kind: d.kind === "bulk" ? "bulk" : "single", order_type: d.orderType || "", wh_po_no: d.whPo || "", wh_gr_no: d.whGr || "", arrival_date: d.arrival || null }));
   }
   function payFromRow(r) {
     const amt = N(r.amount);
@@ -295,6 +295,15 @@
     },
     // nomor dokumen berurutan lintas branch (atomik di database)
     async reportUsers() { return (await q(sb.rpc("hg_report_users"))) || []; },
+    // ---- data Warehouse (PO WH & GR) ----
+    async whList(from) { return (await q(sb.rpc("hg_wh_po_list", { p_from: from || "2026-11-01" }))) || []; },
+    async whDetail(noPo) { return (await q(sb.rpc("hg_wh_po_detail", { p_no_po: noPo }))) || { po: [], gr: [] }; },
+    async confirmGr(nobuk, date, payType) { return q(sb.rpc("hg_confirm_gr", { p_nobuk: nobuk, p_arrival: date, p_pay_type: payType || "Full Payment" })); },
+    async unconfirmGr(nobuk) { return q(sb.rpc("hg_unconfirm_gr", { p_nobuk: nobuk })); },
+    async whSyncStatus() { return (await q(sb.rpc("hg_wh_sync_status"))) || {}; },
+    async bmapList() { return (await q(sb.from("branch_api_map").select("*").order("api_name"))) || []; },
+    async bmapSet(api, branch) { return q(sb.from("branch_api_map").upsert({ api_name: api, branch, updated_at: new Date().toISOString() }).select()); },
+    async bmapDelete(api) { return q(sb.from("branch_api_map").delete().eq("api_name", api).select()); },
     async nextNo(prefix, localMax) { return q(sb.rpc("hg_next_no", { p_prefix: prefix, p_local: localMax || 0 })); },
     // ganti seluruh master item; rows = [[kategori, sku, item name, vendor, harga, uom], ...]
     async replaceItems(rows, source) {

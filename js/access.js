@@ -279,7 +279,7 @@ async function deleteUser(btn) {
 const SET_TABS = [["branch", "Master Branch"], ["batch", "Master Batch"], ["vendor", "Master Vendor"], ["item", "Master Item"], ["role", "Master Role"], ["akses", "Akses per Role"]];
 function vSetting() {
   const tabs = `<div class="tabs">${SET_TABS.map(([k, l]) => `<button data-settab="${k}" class="${S.setTab === k ? "on" : ""}">${l}</button>`).join("")}</div>`;
-  const body = { branch: setBranch, batch: setBatch, vendor: setVendor, item: setItem, role: setRole, akses: setAkses }[S.setTab]();
+  const body = { branch: () => setBranch() + whBranchMapPanel(), batch: setBatch, vendor: setVendor, item: setItem, role: setRole, akses: setAkses }[S.setTab]();
   return `<section class="panel">${tabs}</section>${body}`;
 }
 const usedBranch = name => S.txns.filter(t => t.branch === name).length + Object.values(S.stock).filter(s => s.branch === name).length + Object.values(S.recap).filter(s => s.branch === name).length;
