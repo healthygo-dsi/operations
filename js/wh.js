@@ -177,6 +177,8 @@ async function whLunas(btn, recs) {
   toast(errs.length ? "Sebagian gagal dibayar." : recs.length + " pembayaran tercatat lunas.");
   await new Promise(r => setTimeout(r, 700)); whLoad(true);
   if (whModalOpen()) { whRenderModal(); if (errs.length && $("#fErr")) $("#fErr").textContent = errs.join(" · "); }
+  else if (!$("#modal").hidden && !errs.length) closeModal();
+  else if (errs.length && $("#fErr")) { $("#fErr").textContent = errs.join(" · "); btn.disabled = false; btn.textContent = "Lunas"; }
 }
 
 async function whUnconfirm(btn) {
