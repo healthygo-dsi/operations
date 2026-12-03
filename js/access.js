@@ -24,6 +24,7 @@ const MENUS = [
   { key: "b_detail",     group: "Bulk Order",   label: "Purchase Detail", levels: ["none", "view"] },
   { key: "b_pembayaran", group: "Bulk Order",   label: "Payment",         levels: ["none", "view", "edit"] },
   { key: "b_stok",       group: "Bulk Order",   label: "Update Stock",    levels: ["none", "view", "edit"] },
+  { key: "s_in",         group: "Stok",         label: "Stok In",         levels: ["none", "view"] },
   { key: "s_out",        group: "Stok",         label: "Out",             levels: ["none", "view", "edit"] },
   { key: "s_return",     group: "Stok",         label: "Return",          levels: ["none", "view", "edit"] },
   { key: "s_waste",      group: "Stok",         label: "Waste",           levels: ["none", "view", "edit"] },

@@ -42,6 +42,31 @@ function stkPager(key, total, size) {
 }
 function stkRange() { if (!S.stk.from) { const [f, t] = monthRange(period()); S.stk.from = f; S.stk.to = t; } return [S.stk.from, S.stk.to]; }
 
+/* =================== Stok In (hanya lihat) =================== */
+const STK_IN_ST = ["All", "Masuk stok", "Belum diisi tgl kedatangan", "Perlu konversi", "Perlu padanan item", "Sebelum tanggal mulai stok"];
+const stkInPill = s => s === "Masuk stok" ? '<span class="pill ok">Masuk stok</span>' : s === "Sebelum tanggal mulai stok" ? '<span class="pill type">Sebelum tgl mulai</span>' : `<span class="pill due">${esc(s)}</span>`;
+function vStockIn() {
+  const br = S.branch, [from, to] = stkRange(), st = S.stk.inSt || "All", size = 50, pg = S.stk.pg.in || 1;
+  const key = ["in", br, from, to, st, S.stk.q, pg].join("|"), c = stkGet(key, () => S.db.stockInPage({ branch: br, from, to, status: st, q: S.stk.q, limit: size, offset: (pg - 1) * size }));
+  const d = c && c.data, cnt = (d && d.counts) || {}, fix = canView("s_fix");
+  let h = `<section class="panel"><header><h2>Stok In dari GR ${esc(br || "semua branch")}</h2>
+      <span class="row" style="gap:6px"><label class="muted" for="stkFrom">Tanggal</label><input type="date" id="stkFrom" value="${esc(from)}"><label class="muted" for="stkTo">s/d</label><input type="date" id="stkTo" value="${esc(to)}"></span>
+      <select id="stkInSt" aria-label="Status">${STK_IN_ST.map(s => `<option value="${esc(s)}" ${s === st ? "selected" : ""}>${s === "All" ? "Semua status" : esc(s)}${s !== "All" && cnt[s] !== undefined ? " (" + fmt(cnt[s]) + ")" : ""}</option>`).join("")}</select>
+      <input type="search" id="stkQ" placeholder="Cari item / No GR / No PO" value="${esc(S.stk.q)}" style="max-width:220px"></header>
+    <p class="hint" style="padding:0 18px">Hanya lihat. Baris GR otomatis masuk stok bila tanggal kedatangan sudah diisi purchasing (menu Purchase), tanggalnya sejak <b>${d ? esc(fmtDate(d.start)) : "…"}</b> (tanggal mulai stok), item sudah terpasang ke master item, dan satuannya sama atau sudah dikonversi. Asset tidak masuk stok. Tanggal = tanggal kedatangan, atau tanggal GR bila belum diisi.</p>`;
+  if (stkLoading(c)) return h + stkLoading(c) + "</section>";
+  h += `<div class="body chips">${STK_IN_ST.slice(1).map(s => `<button class="btn sm ${s === st ? "pri" : ""}" data-stkinst="${esc(s)}">${esc(s)} · ${fmt(cnt[s] || 0)}</button>`).join("")}</div>`;
+  h += d.rows.length ? `<div class="tw"><table><thead><tr><th>Tanggal</th>${!br ? "<th>Branch</th>" : ""}<th>No GR</th><th>No PO</th><th>Batch</th><th>Item GR</th><th class="n">Qty GR</th><th>Master item</th><th class="n">Qty stok</th><th class="n">Harga / satuan stok</th><th class="n">Total (Rp)</th><th>Jenis</th><th>Status</th></tr></thead><tbody>
+    ${d.rows.map(r => { const sq = r.stock_qty == null ? null : num(r.stock_qty), act = (r.status === "Perlu konversi" || r.status === "Perlu padanan item") && fix ? ' <a href="#s_fix" class="hint">lengkapi</a>' : r.status === "Belum diisi tgl kedatangan" ? ' <span class="hint">diisi purchasing</span>' : "";
+      return `<tr><td>${fmtDate(r.date)}${r.arrival_date ? "" : ' <span class="muted">(GR)</span>'}</td>${!br ? `<td>${esc(r.branch)}</td>` : ""}<td style="white-space:nowrap">${esc(r.nobuk)}</td><td style="white-space:nowrap">${esc(r.no_po)}</td><td>${esc(bLabel(r.batch))}</td>
+        <td>${esc(r.api_item)}</td><td class="n">${q2(r.qty)} ${esc(r.uom)}</td><td>${r.item ? esc(r.item) : '<span class="muted">—</span>'}</td>
+        <td class="n">${sq != null ? q2(sq) + " " + esc(r.item_uom || r.uom) + (!r.same_uom && r.factor ? ` <span class="muted">(×${fmtQty(r.factor)})</span>` : "") : "—"}</td>
+        <td class="n">${sq ? fmt(Math.round(num(r.amount) / sq)) : "—"}</td><td class="n">${fmt(Math.round(r.amount))}</td><td>${esc(r.grp || "")}</td><td style="white-space:nowrap">${stkInPill(r.status)}${act}</td></tr>`; }).join("")}
+    <tr class="sec"><td colspan="${br ? 9 : 10}"><b>${fmt(d.total)} baris GR</b></td><td class="n"><b>${fmt(Math.round(d.amount))}</b></td><td colspan="2"></td></tr>
+    </tbody></table></div>${stkPager("in", d.total, size)}` : '<div class="empty">Tidak ada baris GR pada filter ini.</div>';
+  return h + "</section>";
+}
+
 /* =================== Out / Return / Waste =================== */
 function stkNewForm(kind) {
   const t = todayStr();
@@ -275,7 +300,7 @@ function stockSettingsPanel() {
 }
 
 /* =================== daftar view & event =================== */
-Object.assign(XVIEWS, { s_out: vStockTxn, s_return: vStockTxn, s_waste: vStockTxn, s_fix: vStockFix, s_cost: vStockCost, s_opname: vStockOpname, s_card: vStockCard });
+Object.assign(XVIEWS, { s_in: vStockIn, s_out: vStockTxn, s_return: vStockTxn, s_waste: vStockTxn, s_fix: vStockFix, s_cost: vStockCost, s_opname: vStockOpname, s_card: vStockCard });
 
 // data stok ikut berubah bila branch / periode diganti
 let _stkSig = "";
@@ -289,13 +314,14 @@ render = function () {
 };
 
 document.addEventListener("click", async e => {
-  const el = e.target.closest && e.target.closest("#stkSave,#stkAddRow,#stkCancel,[data-stkdelrow],[data-stkedit],[data-stkdel],[data-stkpg],[data-stkmapsave],[data-stkunmap],[data-stkconvsave],#stkStartSave,#stkXls,#stkCostXls,#stkItemXls,#stkOpXls,#stkCardXls");
+  const el = e.target.closest && e.target.closest("#stkSave,#stkAddRow,#stkCancel,[data-stkdelrow],[data-stkedit],[data-stkdel],[data-stkpg],[data-stkmapsave],[data-stkunmap],[data-stkconvsave],[data-stkinst],#stkStartSave,#stkXls,#stkCostXls,#stkItemXls,#stkOpXls,#stkCardXls");
   if (!el) return;
   const f = S.stk.form;
   if (el.id === "stkSave") return stkSave(el);
   if (el.id === "stkAddRow") { f.rows.push({ item: "", qty: "", note: "" }); return render(); }
   if (el.id === "stkCancel") { S.stk.form = stkNewForm(f.kind); return render(); }
   if (el.dataset.stkdelrow) { f.rows.splice(+el.dataset.stkdelrow, 1); if (!f.rows.length) f.rows.push({ item: "", qty: "", note: "" }); return render(); }
+  if (el.dataset.stkinst) { S.stk.inSt = S.stk.inSt === el.dataset.stkinst ? "All" : el.dataset.stkinst; S.stk.pg.in = 1; return render(); }
   if (el.dataset.stkpg) { const [k, p] = el.dataset.stkpg.split("|"); S.stk.pg[k] = +p; return render(); }
   if (el.dataset.stkedit) {
     const c = Object.entries(S.stk.cache).find(([k, v]) => k.startsWith("txn|") && v.data && v.data.rows.some(r => r.id === el.dataset.stkedit));
@@ -379,6 +405,7 @@ document.addEventListener("change", e => {
   if (t.id === "stkDate") { if (S.stk.form.date === t.value) return; S.stk.form.date = t.value; return render(); }
   if (t.id === "stkMenu") { if (S.stk.form.menu === t.value) return; S.stk.form.menu = t.value; return render(); }
   if (t.id === "stkFrom" || t.id === "stkTo") { if (S.stk[t.id === "stkFrom" ? "from" : "to"] === t.value) return; S.stk[t.id === "stkFrom" ? "from" : "to"] = t.value; S.stk.pg = {}; return render(); }
+  if (t.id === "stkInSt") { S.stk.inSt = t.value; S.stk.pg.in = 1; return render(); }
   if (t.id === "stkBatch") { if (S.stk.batch === t.value) return; S.stk.batch = t.value; S.stk.pg.items = 1; return render(); }
   if (t.id === "stkGrp") { if (S.stk.grp === t.value) return; S.stk.grp = t.value; S.stk.pg.items = 1; S.stk.pg.op = 1; return render(); }
   if (t.id === "stkOpFrom" || t.id === "stkOpTo") { if (S.stk[t.id === "stkOpFrom" ? "opFrom" : "opTo"] === t.value) return; S.stk[t.id === "stkOpFrom" ? "opFrom" : "opTo"] = t.value; return render(); }

@@ -89,7 +89,7 @@
   const PERM_COL = { dashboard: "perm_dashboard", pembelian: "perm_purchase", detail: "perm_purchase_detail", pembayaran: "perm_payment",
     stokawal: "perm_stock_prev", stokberjalan: "perm_stock_current", recap: "perm_cost_recap",
     b_dashboard: "perm_bulk_dashboard", b_pembelian: "perm_bulk_purchase", b_detail: "perm_bulk_purchase_detail", b_pembayaran: "perm_bulk_payment", b_stok: "perm_bulk_stock", home: "perm_main_dashboard",
-    s_out: "perm_stk_out", s_return: "perm_stk_return", s_waste: "perm_stk_waste", s_fix: "perm_stk_fix", s_cost: "perm_stk_cost", s_opname: "perm_stk_opname", s_card: "perm_stk_card" };
+    s_in: "perm_stk_in", s_out: "perm_stk_out", s_return: "perm_stk_return", s_waste: "perm_stk_waste", s_fix: "perm_stk_fix", s_cost: "perm_stk_cost", s_opname: "perm_stk_opname", s_card: "perm_stk_card" };
   const groupBy = (rows, k) => { const m = new Map(); for (const r of rows) { const g = m.get(r[k]); if (g) g.push(r); else m.set(r[k], [r]); } return m; };
   const one = (rows, pk, fn) => new Map(rows.map(r => [r[pk], fn(r)]));
 
@@ -308,6 +308,7 @@
     async stockDelete(id) { return q(sb.rpc("hg_stock_delete", { p_id: id })); },
     async stockTxnPage(o) { return (await q(sb.rpc("hg_stock_txn_page", { p_kind: o.kind, p_branch: o.branch || "", p_from: o.from || null, p_to: o.to || null, p_q: o.q || "", p_limit: o.limit || 50, p_offset: o.offset || 0 }))) || { total: 0, rows: [] }; },
     async stockAvail(branch, date) { return (await q(sb.rpc("hg_stock_avail", { p_branch: branch, p_date: date }))) || {}; },
+    async stockInPage(o) { return (await q(sb.rpc("hg_stock_in_page", { p_branch: o.branch || "", p_from: o.from || null, p_to: o.to || null, p_status: o.status || "All", p_q: o.q || "", p_limit: o.limit || 50, p_offset: o.offset || 0 }))) || { total: 0, rows: [] }; },
     async stockPending(branch) { return (await q(sb.rpc("hg_stock_pending", { p_branch: branch || "" }))) || []; },
     async itemMapSet(api, item) { return q(sb.rpc("hg_item_map_set", { p_api: api, p_item: item || "" })); },
     async itemMapList() { return (await q(sb.from("item_map").select("*").order("api_name"))) || []; },
