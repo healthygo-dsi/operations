@@ -301,7 +301,7 @@ function stockSettingsPanel() {
   return `<section class="panel"><header><h2>Tanggal mulai stok</h2></header><div class="body">
     ${!c ? '<div class="empty">Memuat…</div>' : `<div class="row" style="gap:10px;flex-wrap:wrap"><label for="stkStart">GR dengan tanggal kedatangan sejak</label><input type="date" id="stkStart" value="${esc(st)}"><button class="btn pri" id="stkStartSave">Simpan</button></div>
     <p class="hint">Stok awal semua branch = 0 per tanggal ini. GR sebelum tanggal ini tidak masuk stok. Setelah diubah, seluruh stok dihitung ulang otomatis (beberapa menit).</p>`}</div></section>
-    <section class="panel"><header><h2>Data box</h2></header><div class="body"><p class="hint" style="margin:0">Jumlah box (kolom Qty) dikirim dari spreadsheet Box › box_fix tiap jam lewat Apps Script, memakai akun dengan role <b>Sinkron Box</b>. Food Cost memakai bisnis HG.</p></div></section>`;
+    <section class="panel"><header><h2>Data box</h2></header><div class="body"><p class="hint" style="margin:0">Jumlah box (kolom Qty) dikirim dari spreadsheet Box › box_fix setiap hari jam 6 pagi lewat Apps Script, memakai akun dengan role <b>Sinkron Box</b>. Food Cost memakai bisnis HG.</p></div></section>`;
 }
 
 /* =================== daftar view & event =================== */
