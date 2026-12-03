@@ -4,7 +4,7 @@
  * Dimuat SETELAH app.js, access.js, batch.js, report.js. */
 "use strict";
 
-S.wh = { page: null, key: "", at: 0, loading: false, err: "", st: "Open", stBy: { purchase: "Open", payment: "Pending Payment" }, q: "", pg: 1, detail: {}, sync: null, draft: {}, status: {}, stAt: 0 };
+S.wh = { page: null, key: "", at: 0, loading: false, err: "", st: "Open", stBy: { purchase: "Open", payment: "Pending Payment" }, q: "", pg: 1, detail: {}, sync: null, draft: {}, status: {}, stAt: 0, conv: {}, convDraft: {} };
 const WH_FROM = "2026-01-01";   // PO sejak 1 Jan 2026 tampil; sebelum 1 Nov otomatis Closed
 // status PO untuk tombol Bayar: diambil per No PO yang ada di Purchase (cache)
 /* Status PO: Open = belum ada GR · In Progress = sudah ada GR, belum semua item ber-GR / tanggal kedatangan belum lengkap
@@ -93,6 +93,30 @@ async function whOpen(noPo, mode) {
   openModal("PO Warehouse " + noPo, '<div class="empty">Memuat…</div>');
   try { S.wh.detail[noPo] = await S.db.whDetail(noPo); } catch (e) { $("#mBody").innerHTML = `<div class="banner">${esc(e.message || e)}</div>`; return; }
   whRenderModal();
+  whLoadConv(noPo);
+}
+// konversi satuan GR -> satuan master item (untuk stok)
+async function whLoadConv(noPo) {
+  const d = S.wh.detail[noPo]; if (!d || !S.db.grConvInfo || !d.gr.length) return;
+  try { S.wh.conv[noPo] = await S.db.grConvInfo([...new Set(d.gr.map(g => g.nobuk))]); } catch { S.wh.conv[noPo] = []; }
+  if (whModalOpen() && S.wh.openPo === noPo) whRenderModal();
+}
+const convKey = c => [c.nobuk, String(c.api_item || "").trim().toLowerCase(), String(c.uom || "").trim().toUpperCase()].join("|");
+function whConvHtml(noPo, groups, editable) {
+  const cv = (S.wh.conv[noPo] || []).filter(c => !c.asset), need = cv.filter(c => c.need), unmapped = cv.filter(c => !c.item);
+  if (!need.length && !unmapped.length) return "";
+  const qtyOf = c => (groups.get(c.nobuk) || []).filter(g => String(g.item_name).trim().toLowerCase() === String(c.api_item).trim().toLowerCase()).reduce((s, g) => s + num(g.qty), 0);
+  let h = "";
+  if (need.length) h += `<h3 style="font-size:14px">Konversi satuan untuk stok</h3>
+    <p class="hint">Satuan GR berbeda dengan satuan master item. Isi berapa isi 1 satuan GR dalam satuan master item; total harga tetap. Wajib diisi sebelum tanggal kedatangan disimpan.</p>
+    <div class="tw"><table><thead><tr><th>No GR</th><th>Item GR</th><th class="n">Qty GR</th><th>Master item</th><th>Isi 1 satuan GR</th><th class="n">Qty stok</th></tr></thead><tbody>
+    ${need.map(c => { const k = convKey(c), dv = S.wh.convDraft[k], v = dv !== undefined ? dv : (c.factor ?? c.suggest ?? ""), q = qtyOf(c);
+      return `<tr><td style="white-space:nowrap">${esc(c.nobuk)}</td><td>${esc(c.api_item)}</td><td class="n">${fmtQty(q)} ${esc(c.uom)}</td><td>${esc(c.item)} <span class="muted">(${esc(c.item_uom)})</span></td>
+        <td style="white-space:nowrap">1 ${esc(c.uom)} = ${editable ? `<input type="number" step="any" min="0" style="width:90px" data-whconv="${esc(k)}" value="${esc(v)}" aria-label="Isi 1 ${esc(c.uom)} ${esc(c.api_item)} dalam ${esc(c.item_uom)}">` : `<b>${v === "" ? "—" : fmtQty(v)}</b>`} ${esc(c.item_uom)}${c.factor == null && c.suggest != null && dv === undefined ? ' <span class="hint">(saran dari GR sebelumnya)</span>' : ""}</td>
+        <td class="n">${v === "" || !(num(v) > 0) ? '<span class="pill due">Belum diisi</span>' : fmtQty(q * num(v)) + " " + esc(c.item_uom)}</td></tr>`; }).join("")}
+    </tbody></table></div>`;
+  if (unmapped.length) h += `<div class="banner" style="margin-top:8px">${unmapped.length} item GR belum dipasangkan ke master item, jadi belum masuk stok: ${unmapped.map(c => esc(c.api_item)).join(", ")}. Pasangkan di menu Stok › Perlu Dilengkapi.</div>`;
+  return h;
 }
 function whRenderModal() {
   const noPo = S.wh.openPo, d = S.wh.detail[noPo]; if (!d || !$("#mBody")) return;
@@ -135,6 +159,7 @@ function whRenderModal() {
       }
     }
     h += "</tbody></table></div>";
+    if (!pd) h += whConvHtml(noPo, groups, canConf);
     const todo = managed.filter(nb => !arrOf(nb));
     if (!pd && canConf && managed.length) h += `<div class="formfoot"><span class="row" style="gap:6px"><label class="muted" for="whPt">Jenis pembayaran</label>
         <select id="whPt">${PAY_TYPES.map(p => `<option ${S.wh.draftPt === p.key ? "selected" : ""}>${p.key}</option>`).join("")}</select></span>
@@ -150,9 +175,21 @@ function whRenderModal() {
 async function whSaveAll(btn) {
   const noPo = S.wh.openPo, inputs = [...document.querySelectorAll("#mBody [data-whdate]")].filter(i => i.value), pt = ($("#whPt") || {}).value || "Full Payment";
   if (!inputs.length) { $("#fErr").textContent = "Isi minimal satu tanggal kedatangan."; return; }
+  const saving = new Set(inputs.map(i => i.dataset.whdate)), need = (S.wh.conv[noPo] || []).filter(c => c.need && !c.asset && saving.has(c.nobuk));
+  const convRows = need.map(c => { const k = convKey(c), el = document.querySelector(`#mBody [data-whconv="${CSS.escape(k)}"]`); return { c, k, f: num(el ? el.value : (c.factor ?? "")) }; });
+  const miss = convRows.filter(x => !(x.f > 0));
+  if (miss.length) { $("#fErr").textContent = "Isi konversi satuan dulu: " + miss.map(x => x.c.api_item + " (" + x.c.nobuk + ")").join(", "); return; }
   btn.disabled = true; btn.textContent = "Menyimpan…"; const errs = [];
-  try { await S.db.setArrival(inputs.map(i => ({ nobuk: i.dataset.whdate, date: i.value })), pt); inputs.forEach(i => delete S.wh.draft[i.dataset.whdate]); toast(inputs.length + " GR tersimpan."); }
+  try {
+    const changed = convRows.filter(x => num(x.c.factor) !== x.f);
+    if (changed.length) await S.db.setConv(changed.map(x => ({ nobuk: x.c.nobuk, item: x.c.api_item, uom: x.c.uom, factor: x.f })));
+    await S.db.setArrival(inputs.map(i => ({ nobuk: i.dataset.whdate, date: i.value })), pt);
+    inputs.forEach(i => delete S.wh.draft[i.dataset.whdate]); convRows.forEach(x => delete S.wh.convDraft[x.k]);
+    if (S.db.stockRefresh) S.db.stockRefresh().catch(() => {});
+    toast(inputs.length + " GR tersimpan.");
+  }
   catch (e) { errs.push(e.message || String(e)); }
+  whLoadConv(noPo);
   await new Promise(r => setTimeout(r, 700)); whLoad(true); whLoadStatus(true);
   if (S.wh.openPo === noPo) { whRenderModal(); if (errs.length && $("#fErr")) $("#fErr").textContent = errs.join(" · "); }
 }
@@ -191,7 +228,7 @@ async function whUnconfirm(btn) {
 // modal PO tetap segar saat data berubah (realtime konfirmasi / pembayaran)
 const whModalOpen = () => !$("#modal").hidden && S.wh.openPo && $("#mTitle").textContent === "PO Warehouse " + S.wh.openPo;
 const _whRender0 = render;
-render = function () { _whRender0.apply(this, arguments); if (S.db && S.txns.length) whLoadStatus(false); if (whModalOpen() && !document.activeElement?.matches?.("[data-whdate],#whPt")) whRenderModal(); };
+render = function () { _whRender0.apply(this, arguments); if (S.db && S.txns.length) whLoadStatus(false); if (whModalOpen() && !document.activeElement?.matches?.("[data-whdate],#whPt,[data-whconv]")) whRenderModal(); };
 
 /* ---- padanan Branch API (Settings › Master Branch) ---- */
 function whBranchMapPanel() {
@@ -230,6 +267,7 @@ document.addEventListener("change", e => {
   if (e.target.id === "whSt") { S.wh.st = e.target.value; S.wh.stBy[["pembayaran", "b_pembayaran"].includes(S.view) ? "payment" : "purchase"] = e.target.value; S.wh.pg = 1; render(); }
   if (e.target.dataset && e.target.dataset.whdate) { (S.wh.draft[e.target.dataset.whdate] = S.wh.draft[e.target.dataset.whdate] || {}).date = e.target.value; }
   if (e.target.id === "whPt") S.wh.draftPt = e.target.value;
+  if (e.target.dataset && e.target.dataset.whconv) S.wh.convDraft[e.target.dataset.whconv] = e.target.value;
 });
 document.addEventListener("input", e => {
   if (e.target.id === "whQ") { S.wh.q = e.target.value; S.wh.pg = 1; clearTimeout(S.wh.qT);

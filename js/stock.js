@@ -1,0 +1,388 @@
+/* HealthyGo – Stok gudang per branch (rata-rata bergerak): Out, Return, Waste, Perlu Dilengkapi, Food Cost, Stok Opname, Kartu Stok.
+ * Stok In otomatis dari GR Warehouse (tanggal kedatangan). Semua hitungan di Supabase (stock_ledger). Dimuat setelah home.js. */
+"use strict";
+
+const STK_KIND = { s_out: "out", s_return: "return", s_waste: "waste" };
+const STK_LABEL = { out: "Out", return: "Return", waste: "Waste", in: "In (GR)" };
+S.stk = { cache: {}, loading: {}, form: null, q: "", pg: {}, from: "", to: "", batch: "", grp: "", itemQ: "", cardItem: "", opFrom: "", opTo: "", start: null, maps: null };
+
+// cache data async: key -> {data, err}; render ulang setelah selesai
+function stkGet(key, fn) {
+  const c = S.stk.cache[key];
+  if (c) return c;
+  if (!S.stk.loading[key] && S.db) {
+    S.stk.loading[key] = true;
+    fn().then(d => { S.stk.cache[key] = { data: d }; }).catch(e => { S.stk.cache[key] = { err: e.message || String(e) }; })
+      .finally(() => { delete S.stk.loading[key]; if (String(S.view).startsWith("s_") || S.view === "setting") render(); });
+  }
+  return null;
+}
+function stkReset(prefix) { for (const k of Object.keys(S.stk.cache)) if (!prefix || k.startsWith(prefix)) delete S.stk.cache[k]; }
+const stkItems = () => {
+  if (S.stk._items && S.stk._itemsN === S.master.rows.length) return S.stk._items;
+  const m = new Map(); Object.values(S.master.byKey).forEach(i => { const k = i.name.trim().toLowerCase(); if (!m.has(k)) m.set(k, i); });
+  S.stk._itemsN = S.master.rows.length; return (S.stk._items = [...m.values()].sort((a, b) => a.name.localeCompare(b.name)));
+};
+const stkItem = name => stkItems().find(i => i.name.trim().toLowerCase() === String(name || "").trim().toLowerCase());
+const stkDatalist = () => `<datalist id="stkItems">${stkItems().map(i => `<option value="${esc(i.name)}">${esc(i.uom || "")} · ${esc(i.cat || "")}</option>`).join("")}</datalist>`;
+const stkLoading = (c, msg) => !c ? `<div class="empty">${msg || "Memuat…"}</div>` : c.err ? `<div class="banner">${esc(c.err)}</div>` : "";
+const stkNeedBranch = what => `<section class="panel"><div class="empty">Pilih branch di kanan atas untuk ${what}.</div></section>`;
+const q2 = n => fmtQty(Math.round((+n || 0) * 1000) / 1000);
+function stkDownload(name, cols, rows) {
+  if (!rows.length) return toast("Tidak ada data untuk diunduh.");
+  const blob = new Blob([buildXlsx(name, cols, rows)], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = ("HealthyGo_" + name + (S.branch ? "_" + S.branch : "")).replace(/\s+/g, "") + ".xlsx";
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+}
+function stkPager(key, total, size) {
+  const pages = Math.max(1, Math.ceil(total / size)), p = Math.min(S.stk.pg[key] || 1, pages);
+  return pages > 1 ? `<div class="body row pager" style="justify-content:flex-end;gap:8px"><span class="hint">${fmt((p - 1) * size + 1)}–${fmt(Math.min(p * size, total))} dari ${fmt(total)}</span>
+    <button class="btn sm" data-stkpg="${key}|${p - 1}" ${p <= 1 ? "disabled" : ""}>‹ Sebelumnya</button><span class="hint">Halaman ${p} / ${pages}</span>
+    <button class="btn sm" data-stkpg="${key}|${p + 1}" ${p >= pages ? "disabled" : ""}>Berikutnya ›</button></div>` : "";
+}
+function stkRange() { if (!S.stk.from) { const [f, t] = monthRange(period()); S.stk.from = f; S.stk.to = t; } return [S.stk.from, S.stk.to]; }
+
+/* =================== Out / Return / Waste =================== */
+function stkNewForm(kind) {
+  const t = todayStr();
+  return { kind, id: null, date: t, menu: kind === "waste" ? "" : t, rows: [{ item: "", qty: "", note: "" }, { item: "", qty: "", note: "" }, { item: "", qty: "", note: "" }] };
+}
+function vStockTxn() {
+  const kind = STK_KIND[S.view], edit = S.canWrite, br = S.branch, [from, to] = stkRange();
+  if (!S.stk.form || S.stk.form.kind !== kind) S.stk.form = stkNewForm(kind);
+  const f = S.stk.form, menuReq = kind !== "waste";
+  let h = "";
+  if (edit) {
+    if (!br) h += stkNeedBranch("mengisi " + STK_LABEL[kind]);
+    else {
+      const avail = kind === "out" ? stkGet("avail|" + br + "|" + f.date, () => S.db.stockAvail(br, f.date)) : null, av = avail && avail.data || {};
+      h += `<section class="panel"><header><h2>${f.id ? "Ubah" : "Input"} ${STK_LABEL[kind]} · ${esc(br)}</h2>
+          <span class="hint">${kind === "out" ? "Barang keluar dari gudang ke kitchen. Ditolak bila melebihi stok." : kind === "return" ? "Sisa barang dikembalikan kitchen ke gudang. Tidak boleh melebihi Out pada tanggal menu yang sama." : "Barang rusak/basi yang dibuang. Hanya rekap: tidak mengurangi stok gudang dan tidak masuk Food Cost."}</span></header>
+        <div class="body"><div class="fgrid">
+          ${fld(kind === "out" ? "Tanggal keluar" : kind === "return" ? "Tanggal return" : "Tanggal waste", `<input type="date" id="stkDate" value="${esc(f.date)}">`)}
+          ${menuReq ? fld("Tanggal menu", `<input type="date" id="stkMenu" value="${esc(f.menu)}">`) + `<div class="field"><label>Batch</label><div style="padding:9px 0"><b>${esc(bFull(currentBatch(f.menu || f.date)) || "—")}</b></div></div>` : `<div class="field"><label>Batch</label><div style="padding:9px 0"><b>${esc(bFull(currentBatch(f.date)) || "—")}</b></div></div>`}
+        </div>
+        <div class="tw" style="margin-top:12px"><table><thead><tr><th style="width:36%">Item</th><th class="n">Qty</th><th>Satuan</th>${kind === "out" ? '<th class="n">Stok tersedia</th>' : ""}<th>Keterangan</th><th></th></tr></thead><tbody>
+          ${f.rows.map((r, i) => { const it = stkItem(r.item), a = it ? av[it.name] : null, over = kind === "out" && it && num(r.qty) > (a ? +a[0] : 0) + 1e-9;
+            return `<tr><td><input list="stkItems" data-stkrow="${i}|item" value="${esc(r.item)}" placeholder="Ketik nama item" aria-label="Item baris ${i + 1}" style="width:100%">${r.item && !it ? '<div class="hint" style="color:var(--tomato)">tidak ada di master item</div>' : ""}</td>
+              <td class="n"><input type="number" step="any" min="0" data-stkrow="${i}|qty" value="${esc(r.qty)}" aria-label="Qty baris ${i + 1}" style="width:100px;text-align:right"></td>
+              <td>${esc(it ? it.uom || "—" : "")}</td>
+              ${kind === "out" ? `<td class="n">${it ? (avail ? `<span style="${over ? "color:var(--tomato);font-weight:600" : ""}">${q2(a ? a[0] : 0)}</span>` : "…") : ""}</td>` : ""}
+              <td><input data-stkrow="${i}|note" value="${esc(r.note)}" aria-label="Keterangan baris ${i + 1}" style="width:100%"></td>
+              <td>${f.id ? "" : `<button class="btn sm" data-stkdelrow="${i}" aria-label="Hapus baris ${i + 1}">×</button>`}</td></tr>`; }).join("")}
+        </tbody></table></div>
+        <div class="formfoot" style="margin-top:12px">${f.id ? "" : '<button class="btn" id="stkAddRow">+ Baris</button>'}<span class="sum">${f.rows.filter(r => r.item && num(r.qty) > 0).length} item diisi</span>
+          ${f.id ? '<button class="btn" id="stkCancel">Batal ubah</button>' : ""}<button class="btn pri" id="stkSave">Simpan ${STK_LABEL[kind]}</button></div>
+        <span class="err" id="stkErr" role="alert"></span></div>${stkDatalist()}</section>`;
+    }
+  }
+  // daftar
+  const pgSize = 50, pg = S.stk.pg[kind] || 1, key = ["txn", kind, br, from, to, S.stk.q, pg].join("|");
+  const c = stkGet(key, () => S.db.stockTxnPage({ kind, branch: br, from, to, q: S.stk.q, limit: pgSize, offset: (pg - 1) * pgSize }));
+  const d = c && c.data;
+  h += `<section class="panel"><header><h2>Riwayat ${STK_LABEL[kind]}</h2>
+      <span class="row" style="gap:6px"><label class="muted" for="stkFrom">Dari</label><input type="date" id="stkFrom" value="${esc(from)}"><label class="muted" for="stkTo">s/d</label><input type="date" id="stkTo" value="${esc(to)}"></span>
+      <input type="search" id="stkQ" placeholder="Cari item / keterangan" value="${esc(S.stk.q)}" style="max-width:220px">
+      <button class="btn sm" id="stkXls">Unduh Excel</button></header>
+    ${stkLoading(c) || (d.rows.length ? `<div class="tw"><table><thead><tr>${!br ? "<th>Branch</th>" : ""}<th>Tanggal</th>${kind !== "waste" ? "<th>Tanggal menu</th>" : ""}<th>Item</th><th class="n">Qty</th><th>Satuan</th><th class="n">Harga (Rp)</th><th class="n">Total (Rp)</th><th>Keterangan</th><th>Oleh</th>${edit ? "<th></th>" : ""}</tr></thead><tbody>
+      ${d.rows.map(r => `<tr>${!br ? `<td>${esc(r.branch)}</td>` : ""}<td>${fmtDate(r.tx_date)}</td>${kind !== "waste" ? `<td>${fmtDate(r.menu_date || "")}</td>` : ""}<td>${esc(r.item)}</td><td class="n">${q2(r.qty)}</td><td>${esc(r.uom || "")}</td>
+        <td class="n">${r.price == null ? "…" : fmt(r.price)}</td><td class="n">${r.amount == null ? "…" : fmt(r.amount)}</td><td>${esc(r.note || "")}</td><td class="muted">${esc(r.created_by || "")}</td>
+        ${edit ? `<td class="n" style="white-space:nowrap"><button class="btn sm" data-stkedit="${esc(r.id)}">Ubah</button> <button class="btn sm" data-stkdel="${esc(r.id)}">Hapus</button></td>` : ""}</tr>`).join("")}
+      <tr class="sec"><td colspan="${(br ? 0 : 1) + (kind !== "waste" ? 3 : 2)}"><b>Total ${fmt(d.total)} baris</b></td><td class="n"><b>${q2(d.qty)}</b></td><td></td><td></td><td class="n"><b>${fmt(d.amount)}</b></td><td colspan="${edit ? 3 : 2}"></td></tr>
+      </tbody></table></div>${stkPager(kind, d.total, pgSize)}` : '<div class="empty">Belum ada data pada rentang tanggal ini.</div>')}</section>`;
+  return h;
+}
+async function stkSave(btn) {
+  const f = S.stk.form, kind = f.kind, err = $("#stkErr"); err.textContent = "";
+  if (!f.date) return err.textContent = "Isi tanggal.";
+  if (kind !== "waste" && !f.menu) return err.textContent = "Isi tanggal menu.";
+  const rows = f.rows.filter(r => r.item || r.qty);
+  const bad = rows.filter(r => !stkItem(r.item)); if (bad.length) return err.textContent = "Item tidak ada di master item: " + bad.map(r => r.item || "(kosong)").join(", ");
+  const neg = rows.filter(r => !(num(r.qty) > 0) && !f.id); if (neg.length) return err.textContent = "Isi qty lebih dari 0 untuk: " + neg.map(r => r.item).join(", ");
+  if (!rows.length) return err.textContent = "Isi minimal satu item.";
+  btn.disabled = true; btn.textContent = "Menyimpan…";
+  try {
+    await S.db.stockSave(rows.map(r => ({ id: f.id, kind, branch: S.branch, tx_date: f.date, menu_date: kind === "waste" ? null : f.menu, item: stkItem(r.item).name, qty: num(r.qty), note: r.note || "" })));
+    toast(rows.length + " " + STK_LABEL[kind] + " tersimpan."); S.stk.form = stkNewForm(kind); stkReset();
+  } catch (e) { btn.disabled = false; btn.textContent = "Simpan " + STK_LABEL[kind]; err.textContent = e.message || String(e); return; }
+  render();
+}
+
+/* =================== Perlu Dilengkapi =================== */
+function vStockFix() {
+  const br = S.branch, c = stkGet("pending|" + br, () => S.db.stockPending(br)), edit = S.canWrite;
+  const maps = stkGet("maps", () => S.db.itemMapList());
+  let h = `<section class="panel"><header><h2>GR yang belum masuk stok</h2><span class="hint">Tanggal mulai stok: <b>${esc(fmtDate(stkStart() || "") || "—")}</b>. GR dengan tanggal kedatangan sejak tanggal itu otomatis masuk stok, kecuali yang di bawah ini.</span></header>`;
+  if (stkLoading(c)) return h + stkLoading(c) + "</section>";
+  const rows = c.data, items = new Map(), conv = rows.filter(r => r.reason === "conv");
+  rows.filter(r => r.reason === "item").forEach(r => { const k = r.api_item.trim().toLowerCase(); const a = items.get(k) || { api: r.api_item, n: 0, qty: 0, uom: r.uom, amount: 0, branches: new Set() }; a.n++; a.amount += num(r.amount); a.branches.add(r.branch); items.set(k, a); });
+  if (!rows.length) h += '<div class="empty">Semua GR sudah masuk stok. Tidak ada yang perlu dilengkapi.</div>';
+  if (items.size) h += `<header style="border-top:1px solid var(--line)"><h2>1. Pasangkan item GR ke master item (${fmt(items.size)})</h2><span class="hint">Cukup sekali per nama; GR berikutnya dengan nama yang sama otomatis ikut.</span></header>
+    <div class="tw"><table><thead><tr><th>Nama item di GR</th><th class="n">Baris GR</th><th>Branch</th><th class="n">Nilai (Rp)</th><th style="width:34%">Master item</th>${edit ? "<th></th>" : ""}</tr></thead><tbody>
+    ${[...items.values()].sort((a, b) => b.amount - a.amount).map(a => `<tr><td><b>${esc(a.api)}</b> <span class="muted">${esc(a.uom || "")}</span></td><td class="n">${fmt(a.n)}</td><td>${esc([...a.branches].join(", "))}</td><td class="n">${fmt(a.amount)}</td>
+      <td>${edit ? `<input list="stkItems" data-stkmap="${esc(a.api)}" placeholder="Pilih master item" style="width:100%" aria-label="Master item untuk ${esc(a.api)}">` : "—"}</td>${edit ? `<td><button class="btn sm pri" data-stkmapsave="${esc(a.api)}">Simpan</button></td>` : ""}</tr>`).join("")}
+    </tbody></table></div>`;
+  if (conv.length) h += `<header style="border-top:1px solid var(--line)"><h2>2. Konversi satuan (${fmt(conv.length)} baris GR)</h2><span class="hint">Satuan GR beda dengan satuan master item. Isi berapa isi 1 satuan GR dalam satuan master item; total harga tetap.</span></header>
+    <div class="tw"><table><thead><tr><th>No GR</th><th>Tgl kedatangan</th><th>Branch</th><th>Item GR</th><th class="n">Qty GR</th><th>Master item</th><th>Isi 1 satuan GR</th>${edit ? "<th></th>" : ""}</tr></thead><tbody>
+    ${conv.map(r => { const k = [r.nobuk, r.api_item, r.uom].join("|"); return `<tr><td style="white-space:nowrap">${esc(r.nobuk)}</td><td>${fmtDate(r.arrival_date)}</td><td>${esc(r.branch)}</td><td>${esc(r.api_item)}</td><td class="n">${q2(r.qty)} ${esc(r.uom)}</td><td>${esc(r.item)} <span class="muted">(${esc(r.item_uom)})</span></td>
+      <td style="white-space:nowrap">1 ${esc(r.uom)} = ${edit ? `<input type="number" step="any" min="0" style="width:90px" data-stkconv="${esc(k)}" aria-label="Isi 1 ${esc(r.uom)} ${esc(r.api_item)}">` : "—"} ${esc(r.item_uom)}</td>
+      ${edit ? `<td><button class="btn sm pri" data-stkconvsave="${esc(k)}">Simpan</button></td>` : ""}</tr>`; }).join("")}
+    </tbody></table></div>`;
+  h += "</section>";
+  // padanan tersimpan
+  const m = maps && maps.data || [];
+  h += `<section class="panel"><header><h2>Padanan item tersimpan (${fmt(m.length)})</h2><span class="hint">Nama item GR yang sama persis dengan master item tidak perlu dipasangkan.</span></header>
+    ${stkLoading(maps) || (m.length ? `<div class="tw"><table><thead><tr><th>Nama item di GR</th><th>Master item</th><th>Diubah oleh</th>${edit ? "<th></th>" : ""}</tr></thead><tbody>
+      ${m.map(x => `<tr><td>${esc(x.api_name)}</td><td>${esc(x.item)}</td><td class="muted">${esc(x.updated_by || "")}</td>${edit ? `<td class="n"><button class="btn sm" data-stkunmap="${esc(x.api_name)}">Hapus</button></td>` : ""}</tr>`).join("")}</tbody></table></div>` : '<div class="empty">Belum ada padanan.</div>')}
+    ${stkDatalist()}</section>`;
+  return h;
+}
+
+/* =================== Food Cost =================== */
+function stkBatches(sum) {
+  const set = new Set(sum.map(r => r.batch).filter(Boolean)); const cur = currentBatch(); if (cur) set.add(cur);
+  return [...set].sort();
+}
+function vStockCost() {
+  const br = S.branch, c = stkGet("bsum|" + br, () => S.db.stockBatchSum(br)), cb = stkGet("box|" + br, () => S.db.boxBatch(br));
+  if (stkLoading(c) || stkLoading(cb)) return `<section class="panel">${stkLoading(c) || stkLoading(cb)}</section>`;
+  const sum = c.data, box = cb.data || {}, batches = stkBatches(sum);
+  const b = S.stk.batch && batches.includes(S.stk.batch) ? S.stk.batch : (currentBatch() || batches[batches.length - 1] || ""), bi = batches.indexOf(b), prev = bi > 0 ? batches[bi - 1] : "";
+  const agg = (batch, grp, kinds, field = "amount") => sum.filter(r => r.batch === batch && (!grp || r.grp === grp) && kinds.includes(r.kind)).reduce((s, r) => s + num(r[field]), 0);
+  const upto = (batch, grp, field = "amount") => sum.filter(r => r.batch < batch && (!grp || r.grp === grp)).reduce((s, r) => s + (r.kind === "in" || r.kind === "return" ? 1 : r.kind === "out" ? -1 : 0) * num(r[field]), 0);
+  const fc = (batch, grp) => agg(batch, grp, ["out"]) - agg(batch, grp, ["return"]);
+  const unp = batch => sum.filter(r => r.batch <= batch && num(r.unpriced) > 0).reduce((s, r) => s + num(r.unpriced), 0);
+  const cpb = batch => box[batch] ? fc(batch, "") / box[batch] : null;
+  const card = (label, a, p, money = true) => { const fm = v => v == null ? "—" : money ? rp(v) : fmt(v); const df = a != null && p != null ? a - p : null;
+    return `<div class="kpi"><span>${label}</span><b>${fm(a)}</b><small>${prev ? bLabel(prev) + ": " + fm(p) + (df != null ? ` · selisih <span style="color:${df > 0 ? "var(--tomato)" : "var(--leaf)"}">${df > 0 ? "+" : ""}${money ? fmt(Math.round(df)) : fmt(df)}</span>` : "") : "&nbsp;"}</small></div>`; };
+  const u = unp(b);
+  let h = `<section class="panel"><header><h2>Food Cost ${esc(br || "semua branch")}</h2>
+      <span class="row" style="gap:6px"><label class="muted" for="stkBatch">Batch</label><select id="stkBatch">${batches.slice().reverse().map(x => `<option value="${esc(x)}" ${x === b ? "selected" : ""}>${esc(bFull(x))}</option>`).join("")}</select></span>
+      <button class="btn sm" id="stkCostXls">Unduh Excel</button></header>
+    <div class="body"><div class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+      ${card("Total box HG", box[b] ?? null, prev ? box[prev] ?? null : null, false)}${card("Food Cost (Out − Return)", fc(b, ""), prev ? fc(prev, "") : null)}
+      ${card("Cost / Box", cpb(b), prev ? cpb(prev) : null)}
+      <div class="kpi ${u ? "warn" : "good"}"><span>Status harga</span><b style="font-size:18px">${u ? "⚠ " + fmt(u) + " baris tanpa harga" : "Lengkap"}</b><small>${u ? "GR bernilai Rp 0 sampai batch ini; Food Cost belum real cost." : "Semua barang masuk punya harga GR."}</small></div>
+    </div></div>
+    <div class="tw"><table><thead><tr><th>Movement (Rp)</th><th class="n">Bahan Baku</th><th class="n">Packaging</th><th class="n">Total</th>${prev ? `<th class="n">Total ${esc(bLabel(prev))}</th>` : ""}</tr></thead><tbody>
+      ${[["Stock awal", (x, g) => upto(x, g)], ["Stock in (GR)", (x, g) => agg(x, g, ["in"])], ["Stock out", (x, g) => agg(x, g, ["out"])], ["Return", (x, g) => agg(x, g, ["return"])],
+         ["Food Cost (Out − Return)", (x, g) => fc(x, g), 1], ["Sisa stock", (x, g) => upto(x, g) + agg(x, g, ["in", "return"]) - agg(x, g, ["out"])], ["Waste (rekap)", (x, g) => agg(x, g, ["waste"]), 2]]
+        .map(([l, fn, st]) => `<tr${st === 1 ? ' class="sec"' : ""}><td>${st === 1 ? "<b>" + l + "</b>" : st === 2 ? '<span class="muted">' + l + "</span>" : l}</td><td class="n">${fmt(Math.round(fn(b, "Bahan Baku")))}</td><td class="n">${fmt(Math.round(fn(b, "Packaging")))}</td><td class="n"><b>${fmt(Math.round(fn(b, "")))}</b></td>${prev ? `<td class="n">${fmt(Math.round(fn(prev, "")))}</td>` : ""}</tr>`).join("")}
+    </tbody></table></div>`;
+  // per kategori
+  const cats = [...new Set(sum.map(r => r.category || "Tanpa kategori"))].sort();
+  const cq = (cat, kinds, f, batch = b) => sum.filter(r => r.batch === batch && (r.category || "Tanpa kategori") === cat && kinds.includes(r.kind)).reduce((s, r) => s + num(r[f]), 0);
+  const cup = (cat, f) => sum.filter(r => r.batch < b && (r.category || "Tanpa kategori") === cat).reduce((s, r) => s + (r.kind === "in" || r.kind === "return" ? 1 : r.kind === "out" ? -1 : 0) * num(r[f]), 0);
+  h += `<header style="border-top:1px solid var(--line)"><h2>Per kategori · ${esc(bFull(b))}</h2></header><div class="tw"><table><thead><tr><th>Kategori</th><th class="n">Stock awal (Rp)</th><th class="n">In (Rp)</th><th class="n">Out (Rp)</th><th class="n">Return (Rp)</th><th class="n">Food Cost (Rp)</th><th class="n">Sisa (Rp)</th><th class="n">Waste (Rp)</th></tr></thead><tbody>
+    ${cats.map(ct => { const aw = cup(ct, "amount"), i = cq(ct, ["in"], "amount"), o = cq(ct, ["out"], "amount"), r = cq(ct, ["return"], "amount");
+      return aw || i || o || r || cq(ct, ["waste"], "amount") ? `<tr><td>${esc(ct)}</td><td class="n">${fmt(Math.round(aw))}</td><td class="n">${fmt(Math.round(i))}</td><td class="n">${fmt(Math.round(o))}</td><td class="n">${fmt(Math.round(r))}</td><td class="n"><b>${fmt(Math.round(o - r))}</b></td><td class="n">${fmt(Math.round(aw + i + r - o))}</td><td class="n">${fmt(Math.round(cq(ct, ["waste"], "amount")))}</td></tr>` : ""; }).join("")}
+    </tbody></table></div></section>`;
+  // tren
+  const last = batches.slice(Math.max(0, bi - 11), bi + 1);
+  if (last.length > 1 && typeof barLine === "function") h += `<div class="grid2"><section class="panel"><header><h2>Food Cost per batch</h2></header>${barLine(last.map(bLabel), last.map(x => fc(x, "Bahan Baku")), last.map(x => fc(x, "Packaging")), "Bahan Baku", "Packaging")}</section>
+    <section class="panel"><header><h2>Cost / Box per batch</h2></header>${area2(last.map(bLabel), last.map(x => cpb(x) || 0), last.map(() => 0), "Cost / Box", "")}</section></div>`;
+  // rekap per item
+  h += stkItemTable(br, b);
+  return h;
+}
+function stkItemTable(br, b) {
+  const c = stkGet("items|" + br + "|" + b, () => S.db.stockItems(br, b));
+  let h = `<section class="panel"><header><h2>Rekap per item · ${esc(bFull(b))}</h2>
+    <select id="stkGrp" aria-label="Jenis"><option value="">Semua jenis</option>${["Bahan Baku", "Packaging"].map(g => `<option ${S.stk.grp === g ? "selected" : ""}>${g}</option>`).join("")}</select>
+    <input type="search" id="stkItemQ" placeholder="Cari item" value="${esc(S.stk.itemQ)}" style="max-width:200px"><button class="btn sm" id="stkItemXls">Unduh Excel</button></header>`;
+  if (stkLoading(c)) return h + stkLoading(c) + "</section>";
+  const qq = S.stk.itemQ.trim().toLowerCase(), rows = c.data.filter(r => (!S.stk.grp || r.grp === S.stk.grp) && (!qq || r.item.toLowerCase().includes(qq)));
+  const size = 50, p = Math.min(S.stk.pg.items || 1, Math.max(1, Math.ceil(rows.length / size))), part = rows.slice((p - 1) * size, p * size);
+  const T = k => rows.reduce((s, r) => s + num(r[k]), 0);
+  h += rows.length ? `<div class="tw"><table><thead><tr><th>Item</th><th>Kategori</th><th>Satuan</th><th class="n">Saldo awal</th><th class="n">In</th><th class="n">Out</th><th class="n">Return</th><th class="n">Saldo akhir</th><th class="n">Food Cost (Rp)</th><th class="n">Saldo akhir (Rp)</th><th class="n">Harga rata-rata</th><th class="n">Waste</th><th>Harga</th></tr></thead><tbody>
+    ${part.map(r => { const ak = num(r.aw_q) + num(r.in_q) - num(r.out_q) + num(r.ret_q), aa = num(r.aw_a) + num(r.in_a) - num(r.out_a) + num(r.ret_a);
+      return `<tr><td>${esc(r.item)}</td><td>${esc(r.category || "")}</td><td>${esc(r.uom || "")}</td><td class="n">${q2(r.aw_q)}</td><td class="n">${q2(r.in_q)}</td><td class="n">${q2(r.out_q)}</td><td class="n">${q2(r.ret_q)}</td>
+        <td class="n" style="${ak < -1e-6 ? "color:var(--tomato)" : ""}"><b>${q2(ak)}</b></td><td class="n">${fmt(Math.round(num(r.out_a) - num(r.ret_a)))}</td><td class="n">${fmt(Math.round(aa))}</td><td class="n">${r.avg == null ? "—" : fmt(Math.round(r.avg))}</td>
+        <td class="n">${num(r.ws_q) ? q2(r.ws_q) + ' <span class="muted">(' + fmt(Math.round(r.ws_a)) + ")</span>" : "—"}</td><td>${num(r.unp) ? '<span class="pill due">⚠ belum lengkap</span>' : '<span class="pill ok">OK</span>'}</td></tr>`; }).join("")}
+    <tr class="sec"><td colspan="8"><b>Total ${fmt(rows.length)} item</b></td><td class="n"><b>${fmt(Math.round(T("out_a") - T("ret_a")))}</b></td><td class="n"><b>${fmt(Math.round(T("aw_a") + T("in_a") - T("out_a") + T("ret_a")))}</b></td><td></td><td class="n"><b>${fmt(Math.round(T("ws_a")))}</b></td><td></td></tr>
+    </tbody></table></div>${stkPager("items", rows.length, size)}` : '<div class="empty">Belum ada pergerakan stok di batch ini.</div>';
+  return h + "</section>";
+}
+
+/* =================== Stok Opname =================== */
+function vStockOpname() {
+  const br = S.branch;
+  if (!S.stk.opTo) { const t = new Date(); S.stk.opTo = todayStr(); t.setDate(t.getDate() - 6); S.stk.opFrom = t.getFullYear() + "-" + pad(t.getMonth() + 1) + "-" + pad(t.getDate()); }
+  const c = stkGet(["op", br, S.stk.opFrom, S.stk.opTo].join("|"), () => S.db.stockOpname(br, S.stk.opFrom, S.stk.opTo));
+  let h = `<section class="panel"><header><h2>Stok Opname ${esc(br || "semua branch")}</h2>
+    <span class="row" style="gap:6px"><label class="muted" for="stkOpFrom">Dari</label><input type="date" id="stkOpFrom" value="${esc(S.stk.opFrom)}"><label class="muted" for="stkOpTo">s/d</label><input type="date" id="stkOpTo" value="${esc(S.stk.opTo)}"></span>
+    <select id="stkGrp" aria-label="Jenis"><option value="">Semua jenis</option>${["Bahan Baku", "Packaging"].map(g => `<option ${S.stk.grp === g ? "selected" : ""}>${g}</option>`).join("")}</select>
+    <input type="search" id="stkItemQ" placeholder="Cari item" value="${esc(S.stk.itemQ)}" style="max-width:200px"><button class="btn sm" id="stkOpXls">Unduh Excel</button></header>
+    <p class="hint" style="padding:0 18px">Berdasarkan tanggal kejadian. Sisa = saldo sebelum "Dari" + In − Out + Return di dalam rentang. Waste hanya rekap. Pakai untuk mencocokkan dengan stok fisik gudang.</p>`;
+  if (stkLoading(c)) return h + stkLoading(c) + "</section>";
+  const qq = S.stk.itemQ.trim().toLowerCase(), rows = c.data.filter(r => (!S.stk.grp || r.grp === S.stk.grp) && (!qq || r.item.toLowerCase().includes(qq)));
+  const sisa = r => [num(r.aw_q) + num(r.in_q) - num(r.out_q) + num(r.ret_q), num(r.aw_a) + num(r.in_a) - num(r.out_a) + num(r.ret_a)];
+  const size = 50, p = Math.min(S.stk.pg.op || 1, Math.max(1, Math.ceil(rows.length / size))), part = rows.slice((p - 1) * size, p * size);
+  const ada = rows.filter(r => sisa(r)[0] > 1e-6).length, minus = rows.filter(r => sisa(r)[0] < -1e-6).length;
+  h += `<div class="body"><span class="hint">${fmt(rows.length)} item · <b>${fmt(ada)}</b> ada stok${minus ? ` · <span style="color:var(--tomato)">${fmt(minus)} minus</span>` : ""} · nilai sisa <b>${rp(rows.reduce((s, r) => s + sisa(r)[1], 0))}</b></span></div>`;
+  h += rows.length ? `<div class="tw"><table><thead><tr><th>Item</th><th>Kategori</th><th>Satuan</th><th class="n">Saldo awal</th><th class="n">In</th><th class="n">Out</th><th class="n">Return</th><th class="n">Waste</th><th class="n">Sisa</th><th class="n">Sisa (Rp)</th><th class="n">Harga rata-rata</th><th>Status</th></tr></thead><tbody>
+    ${part.map(r => { const [sq, sa] = sisa(r); return `<tr><td>${esc(r.item)}</td><td>${esc(r.category || "")}</td><td>${esc(r.uom || "")}</td><td class="n">${q2(r.aw_q)}</td><td class="n">${q2(r.in_q)}</td><td class="n">${q2(r.out_q)}</td><td class="n">${q2(r.ret_q)}</td><td class="n">${q2(r.ws_q)}</td>
+      <td class="n"><b>${q2(sq)}</b></td><td class="n">${fmt(Math.round(sa))}</td><td class="n">${sq > 1e-6 ? fmt(Math.round(sa / sq)) : "—"}</td><td>${sq > 1e-6 ? '<span class="pill ok">Ada</span>' : sq < -1e-6 ? '<span class="pill late">Minus</span>' : '<span class="pill type">Habis</span>'}</td></tr>`; }).join("")}
+    </tbody></table></div>${stkPager("op", rows.length, size)}` : '<div class="empty">Belum ada pergerakan stok.</div>';
+  return h + "</section>";
+}
+
+/* =================== Kartu Stok & Harga Harian =================== */
+function vStockCard() {
+  const br = S.branch;
+  if (!br) return stkNeedBranch("melihat kartu stok");
+  const it = stkItem(S.stk.cardItem);
+  let h = `<section class="panel"><header><h2>Kartu Stok ${esc(br)}</h2><input list="stkItems" id="stkCardItem" value="${esc(S.stk.cardItem)}" placeholder="Ketik nama item" style="max-width:320px" aria-label="Item">
+    ${it ? '<button class="btn sm" id="stkCardXls">Unduh Excel</button>' : ""}</header>${stkDatalist()}`;
+  if (!it) return h + '<div class="empty">Pilih item untuk melihat riwayat stok, harga rata-rata, dan saldo per hari.</div></section>';
+  const c = stkGet("card|" + br + "|" + it.name, () => S.db.stockCard(br, it.name));
+  if (stkLoading(c)) return h + stkLoading(c) + "</section>";
+  const rows = c.data, uom = it.uom || "";
+  if (!rows.length) return h + '<div class="empty">Belum ada pergerakan stok untuk item ini.</div></section>';
+  // harga harian
+  const days = new Map(); rows.forEach(r => { const d = days.get(r.date) || { date: r.date, in_q: 0, in_a: 0, out_q: 0, out_a: 0, ret_q: 0, ret_a: 0, ws_q: 0, bal_q: 0, bal_a: 0, avg: 0 };
+    const k = r.kind === "in" ? "in" : r.kind === "out" ? "out" : r.kind === "return" ? "ret" : "ws"; d[k + "_q"] += num(r.qty); if (k !== "ws") d[k + "_a"] += num(r.amount);
+    d.bal_q = num(r.bal_qty); d.bal_a = num(r.bal_amt); d.avg = num(r.avg); days.set(r.date, d); });
+  const last = rows[rows.length - 1];
+  h += `<div class="body"><div class="kpis" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+      <div class="kpi"><span>Saldo sekarang</span><b>${q2(last.bal_qty)} ${esc(uom)}</b><small>${rp(last.bal_amt)}</small></div>
+      <div class="kpi"><span>Harga rata-rata</span><b>${rp(Math.round(last.avg))}</b><small>per ${esc(uom || "satuan")}</small></div>
+      <div class="kpi ${rows.some(r => !r.priced) ? "warn" : ""}"><span>Status harga</span><b style="font-size:18px">${rows.some(r => r.kind === "in" && !r.priced) ? "⚠ Ada GR tanpa harga" : "Lengkap"}</b><small>&nbsp;</small></div></div></div>
+    <header style="border-top:1px solid var(--line)"><h2>Harga harian</h2></header>
+    <div class="tw"><table><thead><tr><th>Tanggal</th><th class="n">Qty in</th><th class="n">Rp in</th><th class="n">Harga beli</th><th class="n">Qty out</th><th class="n">Rp out</th><th class="n">Qty return</th><th class="n">Waste</th><th class="n">Saldo qty</th><th class="n">Saldo Rp</th><th class="n">Harga rata-rata</th></tr></thead><tbody>
+      ${[...days.values()].reverse().map(d => `<tr><td>${fmtDate(d.date)}</td><td class="n">${d.in_q ? q2(d.in_q) : "—"}</td><td class="n">${d.in_q ? fmt(Math.round(d.in_a)) : "—"}</td><td class="n">${d.in_q ? fmt(Math.round(d.in_a / d.in_q)) : "—"}</td>
+        <td class="n">${d.out_q ? q2(d.out_q) : "—"}</td><td class="n">${d.out_q ? fmt(Math.round(d.out_a)) : "—"}</td><td class="n">${d.ret_q ? q2(d.ret_q) : "—"}</td><td class="n">${d.ws_q ? q2(d.ws_q) : "—"}</td>
+        <td class="n"><b>${q2(d.bal_q)}</b></td><td class="n">${fmt(Math.round(d.bal_a))}</td><td class="n">${fmt(Math.round(d.avg))}</td></tr>`).join("")}
+    </tbody></table></div>
+    <header style="border-top:1px solid var(--line)"><h2>Semua transaksi</h2></header>
+    <div class="tw"><table><thead><tr><th>Tanggal</th><th>Jenis</th><th>Referensi</th><th>Batch</th><th>Tgl menu</th><th class="n">Qty</th><th class="n">Harga</th><th class="n">Total (Rp)</th><th class="n">Saldo qty</th><th class="n">Saldo Rp</th><th class="n">Rata-rata</th><th>Keterangan</th></tr></thead><tbody>
+      ${rows.slice().reverse().map(r => `<tr><td>${fmtDate(r.date)}</td><td>${r.kind === "in" ? '<span class="pill ok">In (GR)</span>' : r.kind === "out" ? '<span class="pill due">Out</span>' : r.kind === "return" ? '<span class="pill type">Return</span>' : '<span class="pill late">Waste</span>'}</td>
+        <td>${r.kind === "in" ? esc(r.ref) : '<span class="muted">' + esc(r.by || "") + "</span>"}</td><td>${esc(bLabel(r.batch))}</td><td>${r.menu_date ? fmtDate(r.menu_date) : ""}</td>
+        <td class="n">${r.kind === "out" ? "−" : r.kind === "waste" ? "(" : ""}${q2(r.qty)}${r.kind === "waste" ? ")" : ""}</td><td class="n">${fmt(Math.round(r.price))}${r.kind === "in" && !r.priced ? " ⚠" : ""}</td><td class="n">${fmt(Math.round(r.amount))}</td>
+        <td class="n">${q2(r.bal_qty)}</td><td class="n">${fmt(Math.round(r.bal_amt))}</td><td class="n">${fmt(Math.round(r.avg))}</td><td>${esc(r.note || "")}</td></tr>`).join("")}
+    </tbody></table></div></section>`;
+  return h;
+}
+
+/* =================== Settings › Stok =================== */
+function stkStart() { const c = stkGet("start", () => S.db.settingGet("stock_start")); return c && c.data || ""; }
+function stockSettingsPanel() {
+  const st = stkStart(), c = S.stk.cache.start;
+  return `<section class="panel"><header><h2>Tanggal mulai stok</h2></header><div class="body">
+    ${!c ? '<div class="empty">Memuat…</div>' : `<div class="row" style="gap:10px;flex-wrap:wrap"><label for="stkStart">GR dengan tanggal kedatangan sejak</label><input type="date" id="stkStart" value="${esc(st)}"><button class="btn pri" id="stkStartSave">Simpan</button></div>
+    <p class="hint">Stok awal semua branch = 0 per tanggal ini. GR sebelum tanggal ini tidak masuk stok. Setelah diubah, seluruh stok dihitung ulang otomatis (beberapa menit).</p>`}</div></section>
+    <section class="panel"><header><h2>Data box</h2></header><div class="body"><p class="hint" style="margin:0">Jumlah box (kolom Qty) dikirim dari spreadsheet Box › box_fix tiap jam lewat Apps Script, memakai akun dengan role <b>Sinkron Box</b>. Food Cost memakai bisnis HG.</p></div></section>`;
+}
+
+/* =================== daftar view & event =================== */
+Object.assign(XVIEWS, { s_out: vStockTxn, s_return: vStockTxn, s_waste: vStockTxn, s_fix: vStockFix, s_cost: vStockCost, s_opname: vStockOpname, s_card: vStockCard });
+
+// data stok ikut berubah bila branch / periode diganti
+let _stkSig = "";
+const _stkRender0 = render;
+render = function () {
+  const sig = S.branch + "|" + period();
+  if (sig !== _stkSig) { if (_stkSig && _stkSig.split("|")[1] !== period()) { S.stk.from = ""; } _stkSig = sig; S.stk.pg = {}; }
+  const a = document.activeElement, keep = a && a.matches && a.matches("[data-stkrow],#stkQ,#stkItemQ") ? { sel: a.dataset.stkrow ? `[data-stkrow="${a.dataset.stkrow}"]` : "#" + a.id, pos: a.selectionStart } : null;
+  _stkRender0.apply(this, arguments);
+  if (keep) { const el = document.querySelector(keep.sel); if (el) { el.focus(); try { el.setSelectionRange(keep.pos, keep.pos); } catch { /* number */ } } }
+};
+
+document.addEventListener("click", async e => {
+  const el = e.target.closest && e.target.closest("#stkSave,#stkAddRow,#stkCancel,[data-stkdelrow],[data-stkedit],[data-stkdel],[data-stkpg],[data-stkmapsave],[data-stkunmap],[data-stkconvsave],#stkStartSave,#stkXls,#stkCostXls,#stkItemXls,#stkOpXls,#stkCardXls");
+  if (!el) return;
+  const f = S.stk.form;
+  if (el.id === "stkSave") return stkSave(el);
+  if (el.id === "stkAddRow") { f.rows.push({ item: "", qty: "", note: "" }); return render(); }
+  if (el.id === "stkCancel") { S.stk.form = stkNewForm(f.kind); return render(); }
+  if (el.dataset.stkdelrow) { f.rows.splice(+el.dataset.stkdelrow, 1); if (!f.rows.length) f.rows.push({ item: "", qty: "", note: "" }); return render(); }
+  if (el.dataset.stkpg) { const [k, p] = el.dataset.stkpg.split("|"); S.stk.pg[k] = +p; return render(); }
+  if (el.dataset.stkedit) {
+    const c = Object.entries(S.stk.cache).find(([k, v]) => k.startsWith("txn|") && v.data && v.data.rows.some(r => r.id === el.dataset.stkedit));
+    const r = c && c[1].data.rows.find(x => x.id === el.dataset.stkedit); if (!r) return;
+    S.stk.form = { kind: r.kind, id: r.id, date: r.tx_date, menu: r.menu_date || "", rows: [{ item: r.item, qty: String(r.qty), note: r.note || "" }] };
+    render(); window.scrollTo({ top: 0, behavior: "smooth" }); return;
+  }
+  if (el.dataset.stkdel) {
+    if (!el.classList.contains("arm")) { el.classList.add("arm"); el.textContent = "Yakin?"; return; }
+    el.disabled = true;
+    try { await S.db.stockDelete(el.dataset.stkdel); toast("Dihapus."); stkReset(); } catch (er) { toast(er.message || String(er)); }
+    return render();
+  }
+  if (el.dataset.stkmapsave) {
+    const api = el.dataset.stkmapsave, inp = document.querySelector(`[data-stkmap="${CSS.escape(api)}"]`), it = stkItem(inp && inp.value);
+    if (!it) return toast("Pilih master item dari daftar.");
+    el.disabled = true;
+    try { await S.db.itemMapSet(api, it.name); toast(api + " → " + it.name + " tersimpan."); stkReset(); } catch (er) { el.disabled = false; return toast(er.message || String(er)); }
+    return render();
+  }
+  if (el.dataset.stkunmap) {
+    if (!el.classList.contains("arm")) { el.classList.add("arm"); el.textContent = "Yakin?"; return; }
+    try { await S.db.itemMapSet(el.dataset.stkunmap, ""); toast("Padanan dihapus."); stkReset(); } catch (er) { toast(er.message || String(er)); }
+    return render();
+  }
+  if (el.dataset.stkconvsave) {
+    const k = el.dataset.stkconvsave, [nobuk, item, uom] = k.split("|"), inp = document.querySelector(`[data-stkconv="${CSS.escape(k)}"]`), v = num(inp && inp.value);
+    if (!(v > 0)) return toast("Isi angka konversi lebih dari 0.");
+    el.disabled = true;
+    try { await S.db.setConv([{ nobuk, item, uom, factor: v }]); toast("Konversi tersimpan."); stkReset(); } catch (er) { el.disabled = false; return toast(er.message || String(er)); }
+    return render();
+  }
+  if (el.id === "stkStartSave") {
+    const v = $("#stkStart").value; if (!v) return toast("Isi tanggal.");
+    el.disabled = true;
+    try { await S.db.settingSet("stock_start", v); toast("Tanggal mulai stok disimpan. Stok dihitung ulang dalam beberapa menit."); stkReset(); } catch (er) { el.disabled = false; return toast(er.message || String(er)); }
+    return render();
+  }
+  // unduh Excel
+  const br = S.branch;
+  if (el.id === "stkXls") {
+    const kind = STK_KIND[S.view], [from, to] = stkRange();
+    el.disabled = true;
+    try { const d = await S.db.stockTxnPage({ kind, branch: br, from, to, q: S.stk.q, limit: 500, offset: 0 }); let rows = d.rows, off = 500;
+      while (rows.length < d.total) { const more = await S.db.stockTxnPage({ kind, branch: br, from, to, q: S.stk.q, limit: 500, offset: off }); if (!more.rows.length) break; rows = rows.concat(more.rows); off += 500; }
+      stkDownload(STK_LABEL[kind] + "_" + from + "_sd_" + to, [["Branch", "", 14], ["Tanggal", "date", 12], ["Tanggal Menu", "date", 12], ["Batch", "", 10], ["Item", "", 30], ["Qty", "num", 10], ["Satuan", "", 10], ["Harga", "money", 12], ["Total Rp", "money", 14], ["Keterangan", "", 24], ["Oleh", "", 14]],
+        rows.map(r => [r.branch, r.tx_date, r.menu_date || "", bLabel(currentBatch(kind === "waste" ? r.tx_date : r.menu_date || r.tx_date)), r.item, r.qty, r.uom || "", Math.round(num(r.price)), Math.round(num(r.amount)), r.note || "", r.created_by || ""]));
+    } catch (er) { toast(er.message || String(er)); }
+    el.disabled = false; return;
+  }
+  if (el.id === "stkItemXls" || el.id === "stkCostXls") {
+    const b = ($("#stkBatch") || {}).value || S.stk.batch, c = S.stk.cache["items|" + br + "|" + b]; if (!c || !c.data) return toast("Data belum dimuat.");
+    return stkDownload("FoodCost_" + bLabel(b), [["Item", "", 30], ["Kategori", "", 14], ["Jenis", "", 12], ["Satuan", "", 10], ["Saldo Awal Qty", "num", 12], ["Saldo Awal Rp", "money", 14], ["Qty In", "num", 10], ["Rp In", "money", 14], ["Qty Out", "num", 10], ["Rp Out", "money", 14], ["Qty Return", "num", 10], ["Rp Return", "money", 14], ["Food Cost Rp", "money", 14], ["Saldo Akhir Qty", "num", 12], ["Saldo Akhir Rp", "money", 14], ["Harga Rata-rata", "money", 14], ["Qty Waste", "num", 10], ["Rp Waste", "money", 12], ["Status Harga", "", 16]],
+      c.data.map(r => { const ak = num(r.aw_q) + num(r.in_q) - num(r.out_q) + num(r.ret_q), aa = num(r.aw_a) + num(r.in_a) - num(r.out_a) + num(r.ret_a);
+        return [r.item, r.category, r.grp, r.uom, r.aw_q, Math.round(r.aw_a), r.in_q, Math.round(r.in_a), r.out_q, Math.round(r.out_a), r.ret_q, Math.round(r.ret_a), Math.round(num(r.out_a) - num(r.ret_a)), ak, Math.round(aa), r.avg == null ? "" : Math.round(r.avg), r.ws_q, Math.round(r.ws_a), num(r.unp) ? "Harga belum lengkap" : "OK"]; }));
+  }
+  if (el.id === "stkOpXls") {
+    const c = S.stk.cache[["op", br, S.stk.opFrom, S.stk.opTo].join("|")]; if (!c || !c.data) return toast("Data belum dimuat.");
+    return stkDownload("StokOpname_" + S.stk.opFrom + "_sd_" + S.stk.opTo, [["Item", "", 30], ["Kategori", "", 14], ["Jenis", "", 12], ["Satuan", "", 10], ["Saldo Awal Qty", "num", 12], ["Saldo Awal Rp", "money", 14], ["Qty In", "num", 10], ["Rp In", "money", 14], ["Qty Out", "num", 10], ["Rp Out", "money", 14], ["Qty Return", "num", 10], ["Rp Return", "money", 14], ["Qty Waste", "num", 10], ["Rp Waste", "money", 12], ["Sisa Qty", "num", 12], ["Sisa Rp", "money", 14]],
+      c.data.map(r => [r.item, r.category, r.grp, r.uom, r.aw_q, Math.round(r.aw_a), r.in_q, Math.round(r.in_a), r.out_q, Math.round(r.out_a), r.ret_q, Math.round(r.ret_a), r.ws_q, Math.round(r.ws_a), num(r.aw_q) + num(r.in_q) - num(r.out_q) + num(r.ret_q), Math.round(num(r.aw_a) + num(r.in_a) - num(r.out_a) + num(r.ret_a))]));
+  }
+  if (el.id === "stkCardXls") {
+    const it = stkItem(S.stk.cardItem), c = it && S.stk.cache["card|" + br + "|" + it.name]; if (!c || !c.data) return toast("Data belum dimuat.");
+    return stkDownload("KartuStok_" + it.name, [["Tanggal", "date", 12], ["Jenis", "", 10], ["Referensi", "", 34], ["Batch", "", 10], ["Tanggal Menu", "date", 12], ["Qty", "num", 10], ["Harga", "money", 12], ["Total Rp", "money", 14], ["Saldo Qty", "num", 12], ["Saldo Rp", "money", 14], ["Harga Rata-rata", "money", 14], ["Keterangan", "", 20]],
+      c.data.map(r => [r.date, STK_LABEL[r.kind], r.kind === "in" ? r.ref : r.by || "", bLabel(r.batch), r.menu_date || "", r.qty, Math.round(r.price), Math.round(r.amount), r.bal_qty, Math.round(r.bal_amt), Math.round(r.avg), r.note || ""]));
+  }
+});
+document.addEventListener("input", e => {
+  const t = e.target;
+  if (t.dataset && t.dataset.stkrow && S.stk.form) {
+    const [i, k] = t.dataset.stkrow.split("|"); S.stk.form.rows[+i][k] = t.value;
+    if (k === "item" && stkItem(t.value)) render();   // satuan & stok tersedia
+    else if (k === "qty" && S.stk.form.kind === "out") render();
+    return;
+  }
+  if (t.id === "stkQ") { S.stk.q = t.value; S.stk.pg = {}; clearTimeout(S.stk.qT); S.stk.qT = setTimeout(render, 300); }
+  if (t.id === "stkItemQ") { S.stk.itemQ = t.value; S.stk.pg.items = 1; S.stk.pg.op = 1; clearTimeout(S.stk.qT); S.stk.qT = setTimeout(render, 250); }
+});
+document.addEventListener("change", e => {
+  const t = e.target;
+  if (t.id === "stkDate") { if (S.stk.form.date === t.value) return; S.stk.form.date = t.value; return render(); }
+  if (t.id === "stkMenu") { if (S.stk.form.menu === t.value) return; S.stk.form.menu = t.value; return render(); }
+  if (t.id === "stkFrom" || t.id === "stkTo") { if (S.stk[t.id === "stkFrom" ? "from" : "to"] === t.value) return; S.stk[t.id === "stkFrom" ? "from" : "to"] = t.value; S.stk.pg = {}; return render(); }
+  if (t.id === "stkBatch") { if (S.stk.batch === t.value) return; S.stk.batch = t.value; S.stk.pg.items = 1; return render(); }
+  if (t.id === "stkGrp") { if (S.stk.grp === t.value) return; S.stk.grp = t.value; S.stk.pg.items = 1; S.stk.pg.op = 1; return render(); }
+  if (t.id === "stkOpFrom" || t.id === "stkOpTo") { if (S.stk[t.id === "stkOpFrom" ? "opFrom" : "opTo"] === t.value) return; S.stk[t.id === "stkOpFrom" ? "opFrom" : "opTo"] = t.value; return render(); }
+  if (t.id === "stkCardItem") { if (S.stk.cardItem === t.value) return; S.stk.cardItem = t.value; return render(); }
+});
+// buka menu stok = data segar
+window.addEventListener("hashchange", () => { if (location.hash.startsWith("#s_")) { stkReset(); render(); } });

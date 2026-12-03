@@ -48,9 +48,11 @@ const TYPES = {
   journal:  { label: "Jurnal Umum",        prefix: "JU",  module: "akuntansi", hint: "Penyesuaian akhir bulan dan koreksi" }
 };
 const VIEWS = { home: "Main Dashboard", dashboard: "Dashboard", pembelian: "Purchase", detail: "Purchase Detail", pembayaran: "Payment", stokawal: "Stock Awal", stokberjalan: "Stock Akhir", recap: "Cost Recap",
-  b_dashboard: "Dashboard", b_pembelian: "Purchase", b_detail: "Purchase Detail", b_pembayaran: "Payment", b_stok: "Update Stock", report: "Laporan", akun: "Users", setting: "Settings" };
+  b_dashboard: "Dashboard", b_pembelian: "Purchase", b_detail: "Purchase Detail", b_pembayaran: "Payment", b_stok: "Update Stock", report: "Laporan", akun: "Users", setting: "Settings",
+  s_out: "Out", s_return: "Return", s_waste: "Waste", s_fix: "Perlu Dilengkapi", s_cost: "Food Cost", s_opname: "Stok Opname", s_card: "Kartu Stok" };
+const XVIEWS = {};   // view tambahan (diisi stock.js)
 const viewKind = v => String(v || "").startsWith("b_") ? "bulk" : "single";
-const viewTitle = () => (VIEWS[S.view] ? (["akun", "setting", "report"].includes(S.view) ? "Administrator · " : S.view === "home" ? "" : (viewKind(S.view) === "bulk" ? "Bulk Order · " : "Regular Order · ")) + VIEWS[S.view] : "") + (S.branch ? " · " + S.branch : "");
+const viewTitle = () => (VIEWS[S.view] ? (["akun", "setting", "report"].includes(S.view) ? "Administrator · " : S.view === "home" ? "" : String(S.view).startsWith("s_") ? "Stok · " : (viewKind(S.view) === "bulk" ? "Bulk Order · " : "Regular Order · ")) + VIEWS[S.view] : "") + (S.branch ? " · " + S.branch : "");
 
 const S = {
   db: null, canWrite: true, accounts: [], acc: {}, contacts: [], txns: [],
@@ -223,7 +225,7 @@ function render() {
   if (!S.canWrite && (MENUS.find(m => m.key === S.view) || {}).levels?.includes("edit")) html += '<div class="banner">Role Anda (' + esc(roleName(S.me.role)) + ') hanya bisa melihat menu ini.</div>';
   if (S.ready.a && !S.accounts.length && isAdmin()) html += '<div class="banner">Bagan akun (chart of accounts) masih kosong. Jalankan supabase/02-data-awal.sql di Supabase › SQL Editor.</div>';
   html += ({ akun: vAkun, setting: vSetting,  beranda: vBeranda, penjualan: () => vModule("penjualan"), pembelian: () => vModule("pembelian"), kas: () => vModule("kas"), akuntansi: vAkuntansi, kontak: vKontak, laporan: vLaporan, pembayaran: vPembayaran, dashboard: vDashboard, detail: vDetail, stokawal: () => vStok("awal"), stokberjalan: () => vStok("berjalan"), recap: vRecap,
-    b_dashboard: vDashboard, b_pembelian: () => vModule("pembelian"), b_detail: vDetail, b_pembayaran: vPembayaran, b_stok: () => vStok("bulk"), report: vReport, home: vHome })[S.view]();
+    b_dashboard: vDashboard, b_pembelian: () => vModule("pembelian"), b_detail: vDetail, b_pembayaran: vPembayaran, b_stok: () => vStok("bulk"), report: vReport, home: vHome, ...XVIEWS })[S.view]();
   v.innerHTML = html;
   if (S.view === "laporan") renderReport();
   if (["penjualan", "pembelian", "kas", "b_pembelian"].includes(S.view)) renderModuleTable(S.view.replace(/^b_/, ""));

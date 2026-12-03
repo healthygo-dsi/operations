@@ -23,7 +23,14 @@ const MENUS = [
   { key: "b_pembelian",  group: "Bulk Order",   label: "Purchase",        levels: ["none", "view", "edit"] },
   { key: "b_detail",     group: "Bulk Order",   label: "Purchase Detail", levels: ["none", "view"] },
   { key: "b_pembayaran", group: "Bulk Order",   label: "Payment",         levels: ["none", "view", "edit"] },
-  { key: "b_stok",       group: "Bulk Order",   label: "Update Stock",    levels: ["none", "view", "edit"] }
+  { key: "b_stok",       group: "Bulk Order",   label: "Update Stock",    levels: ["none", "view", "edit"] },
+  { key: "s_out",        group: "Stok",         label: "Out",             levels: ["none", "view", "edit"] },
+  { key: "s_return",     group: "Stok",         label: "Return",          levels: ["none", "view", "edit"] },
+  { key: "s_waste",      group: "Stok",         label: "Waste",           levels: ["none", "view", "edit"] },
+  { key: "s_fix",        group: "Stok",         label: "Perlu Dilengkapi", levels: ["none", "view", "edit"] },
+  { key: "s_cost",       group: "Stok",         label: "Food Cost",       levels: ["none", "view"] },
+  { key: "s_opname",     group: "Stok",         label: "Stok Opname",     levels: ["none", "view"] },
+  { key: "s_card",       group: "Stok",         label: "Kartu Stok",      levels: ["none", "view"] }
 ];
 // akses laporan per menu & sub menu (Administrator › Laporan)
 const REPORT_KEYS = [
@@ -276,10 +283,10 @@ async function deleteUser(btn) {
 }
 
 /* =================== MENU SETTING =================== */
-const SET_TABS = [["branch", "Master Branch"], ["batch", "Master Batch"], ["vendor", "Master Vendor"], ["item", "Master Item"], ["role", "Master Role"], ["akses", "Akses per Role"]];
+const SET_TABS = [["branch", "Master Branch"], ["batch", "Master Batch"], ["vendor", "Master Vendor"], ["item", "Master Item"], ["stok", "Stok"], ["role", "Master Role"], ["akses", "Akses per Role"]];
 function vSetting() {
   const tabs = `<div class="tabs">${SET_TABS.map(([k, l]) => `<button data-settab="${k}" class="${S.setTab === k ? "on" : ""}">${l}</button>`).join("")}</div>`;
-  const body = { branch: () => setBranch() + whBranchMapPanel(), batch: setBatch, vendor: setVendor, item: setItem, role: setRole, akses: setAkses }[S.setTab]();
+  const body = { branch: () => setBranch() + whBranchMapPanel(), batch: setBatch, vendor: setVendor, item: setItem, stok: () => stockSettingsPanel(), role: setRole, akses: setAkses }[S.setTab]();
   return `<section class="panel">${tabs}</section>${body}`;
 }
 const usedBranch = name => S.txns.filter(t => t.branch === name).length + Object.values(S.stock).filter(s => s.branch === name).length + Object.values(S.recap).filter(s => s.branch === name).length;
