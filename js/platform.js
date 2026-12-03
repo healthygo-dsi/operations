@@ -440,7 +440,7 @@
     const foot = document.querySelector(".side .foot");
     if (!foot || document.getElementById("hgUser")) return;
     const d = document.createElement("div");
-    d.id = "hgUser"; d.style.cssText = "margin-top:8px;font-size:12px";
+    d.id = "hgUser"; d.style.cssText = "font-size:12px";
     d.innerHTML = 'Masuk sebagai <b></b><div id="hgRole" class="muted"></div><a href="#" id="hgChPwLink" style="color:inherit">Ganti password</a> · <a href="#" id="hgOut" style="color:inherit">Keluar</a>';
     d.querySelector("b").textContent = p.name || p.username; d.querySelector("b").title = p.username;
     d.querySelector("#hgChPwLink").onclick = e => { e.preventDefault(); changePasswordOverlay(); };

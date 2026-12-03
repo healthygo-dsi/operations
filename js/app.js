@@ -49,10 +49,10 @@ const TYPES = {
 };
 const VIEWS = { home: "Main Dashboard", dashboard: "Dashboard", pembelian: "Purchase", detail: "Purchase Detail", pembayaran: "Payment", stokawal: "Stock Awal", stokberjalan: "Stock Akhir", recap: "Cost Recap",
   b_dashboard: "Dashboard", b_pembelian: "Purchase", b_detail: "Purchase Detail", b_pembayaran: "Payment", b_stok: "Update Stock", report: "Laporan", akun: "Users", setting: "Settings",
-  s_in: "Stok In", s_out: "Out", s_return: "Return", s_waste: "Waste", s_fix: "Perlu Dilengkapi", s_cost: "Food Cost", s_opname: "Stok Opname", s_card: "Kartu Stok" };
+  s_in: "Stok In", s_out: "Out", s_return: "Return", s_waste: "Waste", s_fix: "Padanan Item", s_cost: "Food Cost", s_opname: "Stok Opname", s_card: "Kartu Stok" };
 const XVIEWS = {};   // view tambahan (diisi stock.js)
 const viewKind = v => String(v || "").startsWith("b_") ? "bulk" : "single";
-const viewTitle = () => (VIEWS[S.view] ? (["akun", "setting", "report"].includes(S.view) ? "Administrator · " : S.view === "home" ? "" : String(S.view).startsWith("s_") ? "Stok · " : (viewKind(S.view) === "bulk" ? "Bulk Order · " : "Regular Order · ")) + VIEWS[S.view] : "") + (S.branch ? " · " + S.branch : "");
+const viewTitle = () => (VIEWS[S.view] ? (["akun", "setting", "report"].includes(S.view) ? "Administrator · " : S.view === "home" ? "" : String(S.view).startsWith("s_") ? "Stok · " : (viewKind(S.view) === "bulk" ? "Bulk Order · " : "Regular Order · ")) + VIEWS[S.view] : "") + (S.branch && S.view !== "home" ? " · " + S.branch : "");
 
 const S = {
   db: null, canWrite: true, accounts: [], acc: {}, contacts: [], txns: [],
@@ -211,7 +211,7 @@ function masterPanel() {
 }
 
 /* ---------- router & render ---------- */
-function route() { const h = location.hash.slice(1); S.view = VIEWS[h] ? h : "home"; render(); }
+function route() { let h = location.hash.slice(1); if (h === "recap") { h = "dashboard"; S.dTab = "recap"; history.replaceState(null, "", "#dashboard"); } S.view = VIEWS[h] ? h : "home"; render(); }
 function render() {
   S.kind = viewKind(S.view);
   $("#viewTitle").textContent = viewTitle();
@@ -221,17 +221,19 @@ function render() {
   if (!S.db && S.dbChecked) { v.innerHTML = '<div class="banner">Penyimpanan data tidak tersedia. Pastikan Anda sudah login dan js/config.js sudah benar.</div>'; return; }
   const gate = accessGate(); if (gate) { v.innerHTML = gate; return; }
   S.kind = viewKind(S.view);
-  S.canWrite = !!S.db && canEdit(S.view);
+  const dashPerm = isAdmin() ? "edit" : (S.roles[S.me.role]?.perms?.dashboard || "none");
+  const recapTab = S.view === "dashboard" && canView("recap") && (S.dTab === "recap" || dashPerm === "none");
+  S.canWrite = !!S.db && canEdit(recapTab ? "recap" : S.view);
   if (!S.canWrite && (MENUS.find(m => m.key === S.view) || {}).levels?.includes("edit")) html += '<div class="banner">Role Anda (' + esc(roleName(S.me.role)) + ') hanya bisa melihat menu ini.</div>';
   if (S.ready.a && !S.accounts.length && isAdmin()) html += '<div class="banner">Bagan akun (chart of accounts) masih kosong. Jalankan supabase/02-data-awal.sql di Supabase › SQL Editor.</div>';
-  html += ({ akun: vAkun, setting: vSetting,  beranda: vBeranda, penjualan: () => vModule("penjualan"), pembelian: () => vModule("pembelian"), kas: () => vModule("kas"), akuntansi: vAkuntansi, kontak: vKontak, laporan: vLaporan, pembayaran: vPembayaran, dashboard: vDashboard, detail: vDetail, stokawal: () => vStok("awal"), stokberjalan: () => vStok("berjalan"), recap: vRecap,
+  html += ({ akun: vAkun, setting: vSetting,  beranda: vBeranda, penjualan: () => vModule("penjualan"), pembelian: () => vModule("pembelian"), kas: () => vModule("kas"), akuntansi: vAkuntansi, kontak: vKontak, laporan: vLaporan, pembayaran: vPembayaran, dashboard: () => vDashTabs(recapTab), detail: vDetail, stokawal: () => vStok("awal"), stokberjalan: () => vStok("berjalan"), recap: vRecap,
     b_dashboard: vDashboard, b_pembelian: () => vModule("pembelian"), b_detail: vDetail, b_pembayaran: vPembayaran, b_stok: () => vStok("bulk"), report: vReport, home: vHome, ...XVIEWS })[S.view]();
   v.innerHTML = html;
   if (S.view === "laporan") renderReport();
   if (["penjualan", "pembelian", "kas", "b_pembelian"].includes(S.view)) renderModuleTable(S.view.replace(/^b_/, ""));
   if (S.view === "detail" || S.view === "b_detail") renderDetailTable();
   if (S.view === "stokawal" || S.view === "stokberjalan" || S.view === "b_stok") renderStokTable();
-  if (S.view === "recap") renderRecap();
+  if (S.view === "recap" || recapTab) renderRecap();
   if (S.view === "report") renderReportPreview();
   if (S.view === "setting" && S.setTab === "item") renderItemTable();
   lockInputs();
@@ -659,6 +661,13 @@ function renderDetailTable() {
   const pr = pgRows("dti_" + S.kind, JSON.stringify([d, S.branch, S.byear.dtBatch]), rows);
   el.innerHTML = `<div class="tw"><table><thead><tr><th>Tanggal</th><th>Branch</th><th>Batch</th><th>No. PO</th><th>Status bayar</th><th>Jenis pembayaran</th>${isBulk() ? "<th>Tipe order</th>" : ""}<th>Supplier</th><th>Kategori</th><th>Item Name</th><th class="n">Qty</th><th>UOM</th><th class="n">Harga (Rp)</th><th class="n">Jumlah (Rp)</th><th>Cost center</th></tr></thead><tbody>${pr.rows.map(r => `<tr class="click" data-txn="${r.b.id}"><td style="white-space:nowrap">${fmtDate(r.b.date)}</td><td>${esc(r.b.branch || "—")}</td><td>${esc(bFull(r.b.batch) || "—")}</td><td style="white-space:nowrap">${esc(r.b.no)}</td><td>${statusPill(r.b)}</td><td>${esc(r.b.payType || "Full Payment")}</td>${isBulk() ? `<td>${esc(r.b.orderType || "Bahan Baku")}</td>` : ""}<td>${esc(r.who)}</td><td>${esc(r.i.kategori || "—")}</td><td><b>${esc(r.i.desc)}</b>${r.i.sku ? `<div class="hint">${esc(r.i.sku)}</div>` : ""}</td><td class="n">${fmtQty(r.i.qty)}${buyHint(r.i)}</td><td>${esc(r.i.uom || "")}</td><td class="n">${fmt(r.i.price)}</td><td class="n">${fmt(r.i.amount)}</td><td>${esc(r.i.cat || "")}</td></tr>`).join("")}<tr class="tot"><td colspan="${isBulk() ? 13 : 12}">Total ${rows.length} item dari ${pos} PO</td><td class="n">${fmt(total)}</td><td></td></tr></tbody></table></div>${pr.pager}`;
 }
+// Regular Order › Dashboard: tab Ringkasan + Cost Recap
+function vDashTabs(recapTab) {
+  const showD = isAdmin() || (S.roles[S.me.role]?.perms?.dashboard || "none") !== "none", showR = canView("recap");
+  const tabs = showD && showR ? `<section class="panel"><div class="tabs"><button data-dtab="sum" class="${recapTab ? "" : "on"}">Ringkasan</button><button data-dtab="recap" class="${recapTab ? "on" : ""}">Cost Recap</button></div></section>` : "";
+  return tabs + (recapTab ? vRecap() : vDashboard());
+}
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-dtab]"); if (!b) return; S.dTab = b.dataset.dtab; render(); });
 function vDashboard() {
   const scope = S.dScope || "period"; const [f, t] = monthRange(period());
   const fBatch = S.dBatch || "", fCC = S.dCC || "", fOT = isBulk() ? S.dOT || "" : "";
@@ -1572,7 +1581,7 @@ document.addEventListener("change", e => {
   if (el.id === "dCC") { S.dCC = el.value; return render(); }
   if (el.id === "dOT") { S.dOT = el.value; return render(); }
   if (el.id === "hScope") { S.hScope = el.value; return render(); }
-  if (el.id === "hBranch") { S.branch = el.value; lsSet("hg_branch", S.branch); $("#branch").value = S.branch; return render(); }
+  if (el.id === "hBranch") { S.hBranch = el.value; return render(); }
   if (el.id === "dtOt") { dtState().ot = el.value; return renderDetailTable(); }
   if (el.id === "dBranch2") { S.branch = el.value; lsSet("hg_branch", S.branch); $("#branch").value = S.branch; return render(); }
   if (el.id === "branch") { S.branch = el.value; lsSet("hg_branch", S.branch); return render(); }

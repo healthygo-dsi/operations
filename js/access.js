@@ -18,17 +18,17 @@ const MENUS = [
   { key: "pembayaran",   group: "Regular Order", label: "Payment",         levels: ["none", "view", "edit"] },
   { key: "stokawal",     group: "Regular Order", label: "Stock Awal",      levels: ["none", "view", "edit"] },
   { key: "stokberjalan", group: "Regular Order", label: "Stock Akhir",     levels: ["none", "view", "edit"] },
-  { key: "recap",        group: "Regular Order", label: "Cost Recap",      levels: ["none", "view", "edit"] },
+  { key: "recap",        group: "Regular Order", label: "Cost Recap (tab di Dashboard)", levels: ["none", "view", "edit"] },
   { key: "b_dashboard",  group: "Bulk Order",   label: "Dashboard",       levels: ["none", "view"] },
   { key: "b_pembelian",  group: "Bulk Order",   label: "Purchase",        levels: ["none", "view", "edit"] },
   { key: "b_detail",     group: "Bulk Order",   label: "Purchase Detail", levels: ["none", "view"] },
   { key: "b_pembayaran", group: "Bulk Order",   label: "Payment",         levels: ["none", "view", "edit"] },
   { key: "b_stok",       group: "Bulk Order",   label: "Update Stock",    levels: ["none", "view", "edit"] },
-  { key: "s_in",         group: "Stok",         label: "Stok In",         levels: ["none", "view"] },
+  { key: "s_in",         group: "Stok",         label: "Stok In",         levels: ["none", "view", "edit"] },
   { key: "s_out",        group: "Stok",         label: "Out",             levels: ["none", "view", "edit"] },
   { key: "s_return",     group: "Stok",         label: "Return",          levels: ["none", "view", "edit"] },
   { key: "s_waste",      group: "Stok",         label: "Waste",           levels: ["none", "view", "edit"] },
-  { key: "s_fix",        group: "Stok",         label: "Perlu Dilengkapi", levels: ["none", "view", "edit"] },
+  { key: "s_fix",        group: "Stok",         label: "Padanan Item",    levels: ["none", "view", "edit"] },
   { key: "s_cost",       group: "Stok",         label: "Food Cost",       levels: ["none", "view"] },
   { key: "s_opname",     group: "Stok",         label: "Stok Opname",     levels: ["none", "view"] },
   { key: "s_card",       group: "Stok",         label: "Kartu Stok",      levels: ["none", "view"] }
@@ -82,6 +82,8 @@ function permOf(menu) {
   if (ADMIN_MENUS.includes(menu)) return "none";
   if (menu === "report") return myReports().length ? "view" : "none";
   const r = S.roles[S.me.role];
+  // Dashboard Regular memuat tab Cost Recap: tampil bila salah satunya boleh dilihat
+  if (menu === "dashboard") { const d = (r && r.perms && r.perms.dashboard) || "none"; return d !== "none" ? d : (((r && r.perms && r.perms.recap) || "none") !== "none" ? "view" : "none"); }
   return (r && r.perms && r.perms[menu]) || "none";
 }
 const canView = m => permOf(m) !== "none";

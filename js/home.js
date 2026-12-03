@@ -66,19 +66,23 @@ function area2(labels, a, b, nameA, nameB) {
 
 /* ---- jumlah PO per status (server) ---- */
 S.hst = { key: "", data: null, loading: false };
+// Main Dashboard punya filter branch sendiri; default semua branch
+const homeBranch = () => seesAll() ? (S.hBranch || "") : ((S.me && S.me.branch) || "");
+const _homeRender0 = render;
+render = function () { _homeRender0.apply(this, arguments); const b = document.getElementById("branch"); if (b && b.closest(".period")) b.closest(".period").style.display = S.view === "home" ? "none" : ""; };
 function homeLoadStatus(from, to) {
   if (!S.db || !S.db.whStatusCounts) return;
-  const key = [from, to || "", S.branch].join("|");
+  const key = [from, to || "", homeBranch()].join("|");
   if (S.hst.loading || (S.hst.key === key && S.hst.data)) return;
   S.hst.loading = true;
-  S.db.whStatusCounts(from, to, S.branch || "").then(d => { S.hst.data = d; S.hst.key = key; }).catch(() => { S.hst.data = {}; S.hst.key = key; })
+  S.db.whStatusCounts(from, to, homeBranch()).then(d => { S.hst.data = d; S.hst.key = key; }).catch(() => { S.hst.data = {}; S.hst.key = key; })
     .finally(() => { S.hst.loading = false; if (S.view === "home") render(); });
 }
 
 vHome = function () {
   const scope = S.hScope || "period"; const [f, t] = monthRange(period());
   const inScope = x => scope === "all" || (x.date >= f && x.date <= t);
-  const allBills = S.txns.filter(x => x.type === "bill" && (!S.branch || x.branch === S.branch));
+  const allBills = S.txns.filter(x => x.type === "bill" && (!homeBranch() || x.branch === homeBranch()));
   const bills = allBills.filter(inScope);
   const sum = (l, fn) => l.reduce((s, x) => s + fn(x), 0);
   const paid = x => round(num(x.total) - outstanding(x));
@@ -98,7 +102,7 @@ vHome = function () {
 
   // peta
   const maxB = Math.max(...brRows.map(r => r.a + r.b), 1);
-  const known = Object.keys(BRANCH_LOC), shown = new Set([...known.filter(k => !S.branch || k === S.branch)]);
+  const known = Object.keys(BRANCH_LOC), shown = new Set([...known.filter(k => !homeBranch() || k === homeBranch())]);
   const labels = [...shown].map(k => { const [lo, la, dx, dy, end] = BRANCH_LOC[k], x = mx(lo), y = my(la);
     return `<text x="${(x + (dx || 10)).toFixed(1)}" y="${(y + (dy || 5)).toFixed(1)}" font-size="15" font-weight="600" fill="#29402f" paint-order="stroke" stroke="#e7f0f4" stroke-width="3" pointer-events="none" ${end ? 'text-anchor="end"' : ""}>${esc(k)}</text>`; }).join("");
   const dots = [...shown].map(k => { const [lo, la, dx, dy, end] = BRANCH_LOC[k], d = br.get(k) || { a: 0, b: 0, n: 0, sisa: 0 }, v = d.a + d.b;
@@ -115,7 +119,7 @@ vHome = function () {
   const ki = (label, val, sub) => `<div class="hd-ki"><span>${label}</span><b>${val}</b><small>${sub}</small></div>`;
   return `<section class="hd-top"><div><b>${esc(today)}</b><span class="muted"> · Batch berjalan </span><b>${esc(cur ? bFull(cur) : "—")}</b></div>
       <span style="flex:1"></span>
-      <span class="row" style="gap:6px"><label for="hBranch" class="muted">Branch</label><select id="hBranch">${branchOptsHtml(S.branch, "Semua branch")}</select></span>
+      <span class="row" style="gap:6px"><label for="hBranch" class="muted">Branch</label><select id="hBranch">${branchOptsHtml(homeBranch(), "Semua branch")}</select></span>
       <span class="row" style="gap:6px"><label for="hScope" class="muted">Cakupan</label><select id="hScope">${opt("period", "Periode " + monthLabel(period()), scope)}${opt("all", "Semua periode", scope)}</select></span>
       <button class="btn" id="hTv" title="Layar penuh untuk TV">${document.body.classList.contains("tv") ? "Keluar layar penuh" : "Layar penuh"}</button></section>
   <div class="hd-grid">
@@ -153,7 +157,7 @@ document.addEventListener("mousemove", e => {
 });
 document.addEventListener("click", e => {
   const pin = e.target.closest && e.target.closest(".hd-pin");
-  if (pin && S.view === "home" && seesAll()) { S.branch = S.branch === pin.dataset.hbranch ? "" : pin.dataset.hbranch; lsSet("hg_branch", S.branch); const b = $("#branch"); if (b) b.value = S.branch; return render(); }
+  if (pin && S.view === "home" && seesAll()) { S.hBranch = S.hBranch === pin.dataset.hbranch ? "" : pin.dataset.hbranch; return render(); }
   if (e.target.id !== "hTv") return;
   const on = !document.body.classList.contains("tv");
   document.body.classList.toggle("tv", on);
