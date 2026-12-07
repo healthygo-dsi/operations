@@ -135,7 +135,7 @@ vHome = function () {
         <div class="hd-mapwrap">${map}<div class="hd-tip" id="hdTip" hidden></div></div>
         ${unknown.length ? `<p class="hint" style="padding:0 16px">Belum ada lokasi di peta: ${unknown.map(r => esc(r.label)).join(", ")}</p>` : ""}</section>
       <section class="panel hd-card"><header><h2>Status PO Warehouse</h2><span class="hint">${S.hst.loading && !S.hst.data ? "Memuat…" : stTotal.toLocaleString("id-ID") + " PO sejak 1 Nov" + (scope === "all" ? "" : " · " + esc(monthLabel(period())))}</span></header>
-        <div class="hd-rings">${ring(st["Open"] || 0, stTotal, "Open", "#8a9a90")}${ring(st["In Progress"] || 0, stTotal, "In Progress", "#e8a33d")}${ring(st["Pending Payment"] || 0, stTotal, "Pending Payment", "#2f6fb0")}${ring(st["Closed"] || 0, stTotal, "Closed", "#1d7448")}</div></section>
+        <div class="hd-rings" style="grid-template-columns:repeat(3,1fr)">${ring(st["Open"] || 0, stTotal, "Open", "#8a9a90")}${ring(st["In Progress"] || 0, stTotal, "In Progress", "#e8a33d")}${ring(st["Closed"] || 0, stTotal, "Closed", "#1d7448")}</div></section>
     </div>
     <div class="hd-col">
       <section class="panel hd-card"><header><h2>Kesehatan proses</h2></header>

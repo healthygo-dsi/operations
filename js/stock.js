@@ -43,29 +43,33 @@ function stkPager(key, total, size) {
 function stkRange() { if (!S.stk.from) { const [f, t] = monthRange(period()); S.stk.from = f; S.stk.to = t; } return [S.stk.from, S.stk.to]; }
 
 /* =================== Stok In (hanya lihat) =================== */
-const STK_IN_ST = ["All", "Masuk stok", "Belum diisi tgl kedatangan", "Perlu konversi", "Perlu padanan item", "Sebelum tanggal mulai stok"];
-const stkInPill = s => s === "Masuk stok" ? '<span class="pill ok">Masuk stok</span>' : s === "Sebelum tanggal mulai stok" ? '<span class="pill type">Sebelum tgl mulai</span>' : `<span class="pill due">${esc(s)}</span>`;
+const STK_IN_ST = ["All", "Belum diisi tgl kedatangan", "Masuk stok", "Perlu konversi", "Perlu padanan item", "Sebelum tanggal mulai stok", "Asset (bukan stok)"];
+const stkInPill = s => s === "Masuk stok" ? '<span class="pill ok">Masuk stok</span>' : s === "Sebelum tanggal mulai stok" ? '<span class="pill type">Sebelum tgl mulai</span>' : s === "Asset (bukan stok)" ? '<span class="pill type">Asset</span>' : `<span class="pill due">${esc(s)}</span>`;
 function vStockIn() {
   const br = S.branch, [from, to] = stkRange(), st = S.stk.inSt || "All", size = 50, pg = S.stk.pg.in || 1;
-  const key = ["in", br, from, to, st, S.stk.q, pg].join("|"), c = stkGet(key, () => S.db.stockInPage({ branch: br, from, to, status: st, q: S.stk.q, limit: size, offset: (pg - 1) * size }));
+  const key = ["in", br, from, to, st, S.stk.q, pg].join("|"); S.stk.inKey = key; const c = stkGet(key, () => S.db.stockInPage({ branch: br, from, to, status: st, q: S.stk.q, limit: size, offset: (pg - 1) * size }));
   const d = c && c.data, cnt = (d && d.counts) || {}, fix = canView("s_fix"), conv = S.canWrite;
   let h = `<section class="panel"><header><h2>Stok In dari GR ${esc(br || "semua branch")}</h2>
       <span class="row" style="gap:6px"><label class="muted" for="stkFrom">Tanggal</label><input type="date" id="stkFrom" value="${esc(from)}"><label class="muted" for="stkTo">s/d</label><input type="date" id="stkTo" value="${esc(to)}"></span>
       <select id="stkInSt" aria-label="Status">${STK_IN_ST.map(s => `<option value="${esc(s)}" ${s === st ? "selected" : ""}>${s === "All" ? "Semua status" : esc(s)}${s !== "All" && cnt[s] !== undefined ? " (" + fmt(cnt[s]) + ")" : ""}</option>`).join("")}</select>
       <input type="search" id="stkQ" placeholder="Cari item / No GR / No PO" value="${esc(S.stk.q)}" style="max-width:220px"></header>
-    <p class="hint" style="padding:0 18px">${conv ? "Isi konversi satuan di kolom Qty stok untuk baris yang satuan GR-nya beda dengan master item (isi 1 satuan GR dalam satuan master item; total harga tetap), lalu klik Simpan konversi. " : ""}Baris GR otomatis masuk stok bila tanggal kedatangan sudah diisi purchasing (menu Purchase), tanggalnya sejak <b>${d ? esc(fmtDate(d.start)) : "…"}</b> (tanggal mulai stok), item sudah terpasang ke master item, dan satuannya sama atau sudah dikonversi. Asset tidak masuk stok. Tanggal = tanggal kedatangan, atau tanggal GR bila belum diisi.</p>`;
+    <p class="hint" style="padding:0 18px">${conv ? "Isi tanggal kedatangan tiap GR di kolom Tanggal kedatangan (satu GR cukup diisi sekali), pilih jenis pembayaran, lalu klik Simpan tanggal kedatangan. GR yang sudah dibayar tidak bisa diubah. " : ""}${conv ? "Isi konversi satuan di kolom Qty stok untuk baris yang satuan GR-nya beda dengan master item (isi 1 satuan GR dalam satuan master item; total harga tetap), lalu klik Simpan konversi. " : ""}Baris GR otomatis masuk stok bila tanggal kedatangan sudah diisi purchasing, tanggalnya sejak <b>${d ? esc(fmtDate(d.start)) : "…"}</b> (tanggal mulai stok), item sudah terpasang ke master item, dan satuannya sama atau sudah dikonversi. Asset tidak masuk stok. Tanggal = tanggal kedatangan, atau tanggal GR bila belum diisi.</p>`;
   if (stkLoading(c)) return h + stkLoading(c) + "</section>";
-  const hasConv = conv && d.rows.some(r => r.item && !r.same_uom && r.arrival_date);
+  const hasConv = conv && d.rows.some(r => r.item && !r.same_uom && r.arrival_date), hasArr = conv && d.rows.some(r => !r.paid);
+  S.stk.arr = S.stk.arr || {};
   h += `<div class="body row" style="gap:10px;flex-wrap:wrap"><span class="chips">${STK_IN_ST.slice(1).map(s => `<button class="btn sm ${s === st ? "pri" : ""}" data-stkinst="${esc(s)}">${esc(s)} · ${fmt(cnt[s] || 0)}</button>`).join("")}</span>
-    ${hasConv ? '<span style="flex:1"></span><button class="btn pri" id="stkConvAll">Simpan konversi</button>' : ""}</div>`;
-  h += d.rows.length ? `<div class="tw"><table><thead><tr><th>Tanggal</th>${!br ? "<th>Branch</th>" : ""}<th>No GR</th><th>No PO</th><th>Batch</th><th>Item GR</th><th class="n">Qty GR</th><th>Master item</th><th class="n">Qty stok</th><th class="n">Harga / satuan stok</th><th class="n">Total (Rp)</th><th>Jenis</th><th>Status</th></tr></thead><tbody>
+    <span style="flex:1"></span>${hasArr ? `<span class="row" style="gap:6px"><label class="muted" for="stkPt">Jenis pembayaran</label><select id="stkPt">${PAY_TYPES.map(p => `<option ${S.stk.pt === p.key ? "selected" : ""}>${p.key}</option>`).join("")}</select></span><button class="btn pri" id="stkArrSave">Simpan tanggal kedatangan</button>` : ""}
+    ${hasConv ? '<button class="btn pri" id="stkConvAll">Simpan konversi</button>' : ""}</div>`;
+  h += d.rows.length ? `<div class="tw"><table><thead><tr><th>Tanggal</th><th>Tanggal kedatangan</th>${!br ? "<th>Branch</th>" : ""}<th>No GR</th><th>No PO</th><th>Batch</th><th>Item GR</th><th class="n">Qty GR</th><th>Master item</th><th class="n">Qty stok</th><th class="n">Harga / satuan stok</th><th class="n">Total (Rp)</th><th>Jenis</th><th>Status</th></tr></thead><tbody>
     ${d.rows.map(r => { const sq = r.stock_qty == null ? null : num(r.stock_qty), act = r.status === "Perlu padanan item" && fix ? ' <a href="#s_fix" class="hint">pasangkan</a>' : r.status === "Belum diisi tgl kedatangan" ? ' <span class="hint">diisi purchasing</span>' : "";
-      return `<tr><td>${fmtDate(r.date)}${r.arrival_date ? "" : ' <span class="muted">(GR)</span>'}</td>${!br ? `<td>${esc(r.branch)}</td>` : ""}<td style="white-space:nowrap">${esc(r.nobuk)}</td><td style="white-space:nowrap">${esc(r.no_po)}</td><td>${esc(bLabel(r.batch))}</td>
+      const av = S.stk.arr[r.nobuk] !== undefined ? S.stk.arr[r.nobuk] : (r.arrival_date || "");
+      const arrCell = conv && !r.paid ? `<input type="date" data-stkarr="${esc(r.nobuk)}" value="${esc(av)}" aria-label="Tanggal kedatangan ${esc(r.nobuk)}">${r.arrival_date ? "" : `<div class="hint">GR ${fmtDate(r.date)}</div>`}` : r.arrival_date ? fmtDate(r.arrival_date) + (r.paid ? ' <span class="muted">(sudah dibayar)</span>' : "") : '<span class="muted">belum diisi</span>';
+      return `<tr><td>${fmtDate(r.date)}${r.arrival_date ? "" : ' <span class="muted">(GR)</span>'}</td><td style="white-space:nowrap">${arrCell}</td>${!br ? `<td>${esc(r.branch)}</td>` : ""}<td style="white-space:nowrap">${esc(r.nobuk)}</td><td style="white-space:nowrap">${esc(r.no_po)}</td><td>${esc(bLabel(r.batch))}</td>
         <td>${esc(r.api_item)}</td><td class="n">${q2(r.qty)} ${esc(r.uom)}</td><td>${r.item ? esc(r.item) : '<span class="muted">—</span>'}</td>
         <td class="n" style="white-space:nowrap">${conv && r.item && !r.same_uom && r.arrival_date ? `1 ${esc(r.uom)} = <input type="number" step="any" min="0" style="width:80px;text-align:right" data-stkconv="${esc([r.nobuk, r.api_item, r.uom].join("|"))}" data-old="${esc(r.factor ?? "")}" value="${esc(r.factor ?? "")}" aria-label="Isi 1 ${esc(r.uom)} ${esc(r.api_item)} dalam ${esc(r.item_uom)}"> ${esc(r.item_uom)}${sq != null ? `<div class="hint">= ${q2(sq)} ${esc(r.item_uom)}</div>` : ""}`
           : sq != null ? q2(sq) + " " + esc(r.item_uom || r.uom) + (!r.same_uom && r.factor ? ` <span class="muted">(×${fmtQty(r.factor)})</span>` : "") : "—"}</td>
         <td class="n">${sq ? fmt(Math.round(num(r.amount) / sq)) : "—"}</td><td class="n">${fmt(Math.round(r.amount))}</td><td>${esc(r.grp || "")}</td><td style="white-space:nowrap">${stkInPill(r.status)}${act}</td></tr>`; }).join("")}
-    <tr class="sec"><td colspan="${br ? 9 : 10}"><b>${fmt(d.total)} baris GR</b></td><td class="n"><b>${fmt(Math.round(d.amount))}</b></td><td colspan="2"></td></tr>
+    <tr class="sec"><td colspan="${br ? 10 : 11}"><b>${fmt(d.total)} baris GR</b></td><td class="n"><b>${fmt(Math.round(d.amount))}</b></td><td colspan="2"></td></tr>
     </tbody></table></div>${stkPager("in", d.total, size)}` : '<div class="empty">Tidak ada baris GR pada filter ini.</div>';
   return h + "</section>";
 }
@@ -319,13 +323,22 @@ render = function () {
 };
 
 document.addEventListener("click", async e => {
-  const el = e.target.closest && e.target.closest("#stkSave,#stkAddRow,#stkCancel,[data-stkdelrow],[data-stkedit],[data-stkdel],[data-stkpg],[data-stkmapsave],[data-stkunmap],[data-stkconvsave],[data-stkinst],#stkStartSave,#stkConvAll,#stkXls,#stkCostXls,#stkItemXls,#stkOpXls,#stkCardXls");
+  const el = e.target.closest && e.target.closest("#stkSave,#stkAddRow,#stkCancel,[data-stkdelrow],[data-stkedit],[data-stkdel],[data-stkpg],[data-stkmapsave],[data-stkunmap],[data-stkconvsave],[data-stkinst],#stkStartSave,#stkConvAll,#stkArrSave,#stkXls,#stkCostXls,#stkItemXls,#stkOpXls,#stkCardXls");
   if (!el) return;
   const f = S.stk.form;
   if (el.id === "stkSave") return stkSave(el);
   if (el.id === "stkAddRow") { f.rows.push({ item: "", qty: "", note: "" }); return render(); }
   if (el.id === "stkCancel") { S.stk.form = stkNewForm(f.kind); return render(); }
   if (el.dataset.stkdelrow) { f.rows.splice(+el.dataset.stkdelrow, 1); if (!f.rows.length) f.rows.push({ item: "", qty: "", note: "" }); return render(); }
+  if (el.id === "stkArrSave") {
+    const cc = S.stk.cache[S.stk.inKey], rows = cc && cc.data ? cc.data.rows : [];
+    const cur = new Map(rows.map(r => [r.nobuk, r.arrival_date || ""])), items = Object.entries(S.stk.arr).filter(([nb, v]) => cur.has(nb) && v !== cur.get(nb)).map(([nobuk, date]) => ({ nobuk, date }));
+    if (!items.length) return toast("Belum ada tanggal kedatangan yang diubah.");
+    el.disabled = true; el.textContent = "Menyimpan…";
+    try { await S.db.setArrival(items, S.stk.pt || "Full Payment"); items.forEach(i => delete S.stk.arr[i.nobuk]); toast(items.length + " GR tersimpan."); stkReset(); }
+    catch (er) { toast(er.message || String(er)); el.disabled = false; el.textContent = "Simpan tanggal kedatangan"; return; }
+    return render();
+  }
   if (el.id === "stkConvAll") {
     const rows = [...document.querySelectorAll("#view [data-stkconv]")].filter(i => i.value !== i.dataset.old).map(i => { const [nobuk, item, uom] = i.dataset.stkconv.split("|"); return { nobuk, item, uom, factor: num(i.value) }; });
     if (!rows.length) return toast("Belum ada konversi yang diubah.");
@@ -418,6 +431,8 @@ document.addEventListener("change", e => {
   if (t.id === "stkDate") { if (S.stk.form.date === t.value) return; S.stk.form.date = t.value; return render(); }
   if (t.id === "stkMenu") { if (S.stk.form.menu === t.value) return; S.stk.form.menu = t.value; return render(); }
   if (t.id === "stkFrom" || t.id === "stkTo") { if (S.stk[t.id === "stkFrom" ? "from" : "to"] === t.value) return; S.stk[t.id === "stkFrom" ? "from" : "to"] = t.value; S.stk.pg = {}; return render(); }
+  if (t.dataset && t.dataset.stkarr) { S.stk.arr = S.stk.arr || {}; S.stk.arr[t.dataset.stkarr] = t.value; document.querySelectorAll(`[data-stkarr="${CSS.escape(t.dataset.stkarr)}"]`).forEach(i => { if (i !== t) i.value = t.value; }); return; }
+  if (t.id === "stkPt") { S.stk.pt = t.value; return; }
   if (t.id === "stkInSt") { S.stk.inSt = t.value; S.stk.pg.in = 1; return render(); }
   if (t.id === "stkBatch") { if (S.stk.batch === t.value) return; S.stk.batch = t.value; S.stk.pg.items = 1; return render(); }
   if (t.id === "stkGrp") { if (S.stk.grp === t.value) return; S.stk.grp = t.value; S.stk.pg.items = 1; S.stk.pg.op = 1; return render(); }

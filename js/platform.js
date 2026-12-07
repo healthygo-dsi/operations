@@ -54,7 +54,7 @@
     const items = rs.map(r => ({ desc: r.item_name, acct: r.account_code, cat: r.cost_center, kategori: r.category, sku: r.sku, uom: r.uom,
       qty: N(r.qty), price: N(r.price), amount: N(r.amount), qtyBuy: N(r.qty_buy), uomBuy: r.uom_buy, conv: N(r.conversion) || 1, priceBuy: N(r.price_buy) }));
     const d = { type: "bill", no: h.po_no, date: h.po_date, branch: h.branch, batch: h.batch, contactId: E(h.vendor_id), contactName: h.vendor_name,
-      memo: h.memo, total: N(h.po_total), due: E(h.due_date), payType: h.payment_type || "Full Payment", kind: h.order_kind || "single", orderType: h.order_type || "", whPo: h.wh_po_no || "", whGr: h.wh_gr_no || "", arrival: E(h.arrival_date), items, createdAt: h.created_at, createdBy: h.created_by };
+      memo: h.memo, total: N(h.po_total), due: E(h.due_date), payType: h.payment_type || "Full Payment", kind: h.order_kind || "single", orderType: h.order_type || "", whPo: h.wh_po_no || "", whGr: h.wh_gr_no || "", arrival: E(h.arrival_date), final: h.final_amount == null ? null : N(h.final_amount), rejected: !!h.pay_rejected, payNote: h.pay_note || "", items, createdAt: h.created_at, createdBy: h.created_by };
     if (h.paid_direct) Object.assign(d, { paidDirect: true, payFrom: h.payment_method, payType: h.payment_type || "Full Payment", due: "" });
     d.lines = items.map(i => ({ acct: i.acct, debit: i.amount, credit: 0,
       memo: i.cat + " · " + (i.kategori ? i.kategori + " · " : "") + i.desc + " " + fq(i.qtyBuy) + " " + i.uomBuy + (i.uomBuy && i.uomBuy !== i.uom ? " (" + fq(i.qty) + " " + i.uom + ")" : "") }));
@@ -319,6 +319,7 @@
     async stockCard(branch, item) { return (await q(sb.rpc("hg_stock_card", { p_branch: branch, p_item: item }))) || []; },
     async settingGet(key) { const r = await q(sb.from("app_settings").select("value").eq("key", key)); return r && r[0] ? r[0].value : ""; },
     async settingSet(key, value) { return q(sb.from("app_settings").upsert({ key, value }, { onConflict: "key" }).select("key")); },
+    async payDecide(rows) { return q(sb.rpc("hg_pay_decide", { p_rows: rows })); },
     async setArrival(items, payType) { return q(sb.rpc("hg_set_arrival", { p_items: items, p_pay_type: payType || "Full Payment" })); },
     async unconfirmGr(nobuk) { return q(sb.rpc("hg_unconfirm_gr", { p_nobuk: nobuk })); },
     async whSyncStatus() { return (await q(sb.rpc("hg_wh_sync_status"))) || {}; },
