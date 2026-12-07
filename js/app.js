@@ -483,6 +483,13 @@ function rcInputs(branch, batch) {
   const first = S.txns.filter(t => t.type === "bill" && kindOf(t) === "single" && t.branch === branch && t.batch === batch).map(t => t.date).sort()[0] || "";
   return { id, branch, batch, start: first, porsi: "", avgPrice: last ? last.avgPrice ?? "" : "", foodCost: "", targets: last ? { ...(last.targets || {}) } : {}, dirty: false, fromBatch: last ? last.batch : "" };
 }
+// jumlah box (bisnis HG) per branch & batch dari tabel box_qty (sinkron spreadsheet Box)
+S.rcBox = {};
+function rcBoxOf(branch, batch) {
+  const k = branch || "";
+  if (!S.rcBox[k]) { S.rcBox[k] = { loading: true }; if (S.db && S.db.boxBatch) S.db.boxBatch(k).then(m => { S.rcBox[k] = { data: m || {} }; render(); }).catch(() => { S.rcBox[k] = { data: {} }; }); }
+  return S.rcBox[k].data ? num(S.rcBox[k].data[batch] || 0) : null;
+}
 function rcData(inp) {
   const { branch, batch } = inp; const z = () => Object.fromEntries(RC_COLS.map(c => [c, 0]));
   // direct cost: GR Warehouse dihitung setelah tanggal kedatangan diisi purchasing
@@ -514,7 +521,7 @@ function rcData(inp) {
   let hasAwal = false, hasSisa = false;
   (stk ? stk.items : []).forEach(i => { const col = rcCol(i.kategori); if (col === null) return; const p = num(i.price); if (num(i.prevQty)) { awal[col] += num(i.prevQty) * p; hasAwal = true; } if (i.curQty !== "" && i.curQty !== undefined) { sisa[col] += num(i.curQty) * p; hasSisa = true; } if (i.usedQty !== "" && i.usedQty !== undefined) pakaiStok.v += num(i.usedQty) * p; });
   const sum = o => RC_COLS.reduce((s, c) => s + o[c], 0);
-  const porsi = num(inp.porsi), avg = num(inp.avgPrice), food = num(inp.foodCost);
+  const porsi = rcBoxOf(inp.branch, inp.batch) ?? 0, avg = num(inp.avgPrice), food = num(inp.foodCost);
   const tAwal = sum(awal), tSisa = sum(sisa);
   const seharusnya = tAwal + direct - food;
   return { bills, start, days: [...rows.values()], other, total, direct, indirect, dPaid, dUnpaid, ind, indUnpaid, awal, sisa, tAwal, tSisa, hasAwal, hasSisa, stk, pakaiStok: pakaiStok.v, porsi, avg, food, seharusnya, variance: seharusnya - tSisa, income: porsi * avg, costTotal: direct + indirect };
@@ -553,8 +560,8 @@ function renderRecap() {
   <section class="kpis" aria-label="Ringkasan recap cost" style="grid-template-columns:repeat(4,minmax(0,1fr))">
     ${kpiCard("", "Direct cost", rp(d.direct), d.bills.length + " PO · " + esc(S.branch) + " " + esc(S.stkBatch), "buy")}
     ${kpiCard("", "Indirect cost", rp(d.indirect), "Packaging, Non Food, dll.", "layers")}
-    ${kpiCard("warn", "Total cost batch", rp(d.costTotal), d.porsi ? rp(cpb) + " per box" : "Isi total porsi untuk cost/box", "coin")}
-    ${kpiCard(!d.income ? "" : d.costTotal / d.income > 0.5 ? "bad" : "good", "% Cost", pct(d.costTotal, d.income), d.income ? "dari est. income " + rp(d.income) : "Isi total porsi & avg price", "pct")}
+    ${kpiCard("warn", "Total cost batch", rp(d.costTotal), d.porsi ? rp(cpb) + " per box" : "Data box batch ini belum ada", "coin")}
+    ${kpiCard(!d.income ? "" : d.costTotal / d.income > 0.5 ? "bad" : "good", "% Cost", pct(d.costTotal, d.income), d.income ? "dari est. income " + rp(d.income) : "Isi avg price", "pct")}
   </section>
   <section class="cgrid">
     <section class="panel"><header><h2>Cost per box vs target</h2>${legend([["var(--c-paid)", "Di bawah target"], ["var(--tomato)", "Melebihi target"]])}<p>Garis tegak = target cost/box. ${d.porsi ? "" : "Isi total porsi agar cost/box terhitung."}</p></header>
@@ -607,7 +614,7 @@ function renderRecap() {
 
   <section class="panel"><header><h2>Rekap Cost Batch ${esc(S.stkBatch)}</h2></header>
     <div class="tw"><table class="rct" style="max-width:720px"><tbody>
-      <tr class="inrow"><td>Total porsi <span class="tag">isi</span></td><td class="n">${numIn("porsi", inp.porsi, "Total porsi", 140)}</td><td>Cost total</td><td class="n"><b>${fmt(d.costTotal)}</b></td></tr>
+      <tr><td>Total box (HG) <span class="hint">dari data box Supabase</span></td><td class="n"><b>${rcBoxOf(inp.branch, inp.batch) == null ? "memuat…" : fmt(d.porsi)}</b></td><td>Cost total</td><td class="n"><b>${fmt(d.costTotal)}</b></td></tr>
       <tr class="inrow"><td>Avg price (Rp) <span class="tag">isi</span></td><td class="n">${numIn("avgPrice", inp.avgPrice, "Average price", 140)}</td><td>% Cost</td><td class="n"><b>${pct(d.costTotal, d.income)}</b></td></tr>
       <tr class="grand"><td>Est. income</td><td class="n">${fmt(d.income)}</td><td>Cost/box</td><td class="n">${fmt(cpb)}</td></tr>
     </tbody></table></div>
@@ -619,7 +626,7 @@ async function saveRecap(btn) {
   const nz = v => v === "" || v === undefined ? "" : num(v);
   btn.disabled = true; btn.textContent = "Menyimpan…";
   try {
-    await S.db.doc("recap/" + inp.id).set({ branch: inp.branch, batch: inp.batch, start: rcData(inp).start, porsi: nz(inp.porsi), avgPrice: nz(inp.avgPrice), foodCost: nz(inp.foodCost), targets, updatedAt: new Date().toISOString() });
+    await S.db.doc("recap/" + inp.id).set({ branch: inp.branch, batch: inp.batch, start: rcData(inp).start, porsi: rcBoxOf(inp.branch, inp.batch) || null, avgPrice: nz(inp.avgPrice), foodCost: nz(inp.foodCost), targets, updatedAt: new Date().toISOString() });
     delete S.rcDraft[inp.id]; toast("Recap cost " + inp.branch + " " + inp.batch + " tersimpan."); render();
   } catch (e) { toast(writeMsg(e)); btn.disabled = false; btn.textContent = "Simpan recap"; }
 }
