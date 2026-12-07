@@ -66,6 +66,18 @@ function area2(labels, a, b, nameA, nameB) {
 
 /* ---- jumlah PO per status (server) ---- */
 S.hst = { key: "", data: null, loading: false };
+S.hmon = { key: "", data: null, loading: false };
+function homeMoney(from, to) {
+  if (!S.db || !S.db.poMoney) return null;
+  const key = [from, to || "", homeBranch()].join("|");
+  if (S.hmon.key === key && S.hmon.data) return S.hmon.data;
+  if (!S.hmon.loading || S.hmon.want !== key) {
+    S.hmon.loading = true; S.hmon.want = key;
+    S.db.poMoney(from, to, homeBranch(), "").then(d => { if (S.hmon.want !== key) return; S.hmon.data = d; S.hmon.key = key; }).catch(() => {})
+      .finally(() => { S.hmon.loading = false; if (S.view === "home") render(); });
+  }
+  return S.hmon.key === key ? S.hmon.data : null;
+}
 // Main Dashboard punya filter branch sendiri; default semua branch
 const homeBranch = () => seesAll() ? (S.hBranch || "") : ((S.me && S.me.branch) || "");
 const _homeRender0 = render;
@@ -86,17 +98,20 @@ vHome = function () {
   const bills = allBills.filter(inScope);
   const sum = (l, fn) => l.reduce((s, x) => s + fn(x), 0);
   const paid = x => round(num(x.total) - outstanding(x));
-  const tot = sum(bills, x => num(x.total)), dibayar = sum(bills, paid), belum = sum(allBills, outstanding);
+  // nilai PO (semua PO approved sejak 1 Nov): Total = Paid + Unpaid + Reject + Selisih Invoice
+  const mFrom = scope === "all" ? "2026-11-01" : (f < "2026-11-01" ? "2026-11-01" : f), mTo = scope === "all" ? null : t;
+  const mon = homeMoney(mFrom, mTo), M = (mon && mon.tot) || {};
+  const tot = num(M.total), dibayar = num(M.paid), belum = num(M.unpaid);
   const grs = bills.filter(x => x.whGr), grN = new Set(grs.map(x => x.whGr)).size, grArr = new Set(grs.filter(x => x.arrival).map(x => x.whGr)).size;
   const scopeLbl = scope === "all" ? "semua periode" : monthLabel(period());
   homeLoadStatus(scope === "all" ? "2026-11-01" : (f < "2026-11-01" ? "2026-11-01" : f), scope === "all" ? null : t);
   const st = S.hst.data || {}, stTotal = WH_STATUSES.reduce((s, k) => s + (st[k] || 0), 0);
 
   // per branch
-  const br = new Map(); bills.forEach(x => { const k = x.branch || "Tanpa branch"; const a = br.get(k) || { label: k, a: 0, b: 0, n: 0, sisa: 0 }; a[kindOf(x) === "bulk" ? "b" : "a"] += num(x.total); a.n++; a.sisa += outstanding(x); br.set(k, a); });
+  const br = new Map(); ((mon && mon.branch) || []).forEach(x => { const k = x.label || "Tanpa branch"; br.set(k, { label: k, a: num(x.single), b: num(x.bulk), n: 0, sisa: num(x.unpaid), paid: num(x.paid), rej: num(x.reject) }); });
   const brRows = [...br.values()].sort((p, q) => (q.a + q.b) - (p.a + p.b));
   // per batch: 12 batch terakhir yang punya data
-  const bt = new Map(); allBills.forEach(x => { if (!x.batch) return; const a = bt.get(x.batch) || { reg: 0, bulk: 0, beli: 0, bayar: 0 }; const v = num(x.total); a[kindOf(x) === "bulk" ? "bulk" : "reg"] += v; a.beli += v; a.bayar += paid(x); bt.set(x.batch, a); });
+  const bt = new Map(); ((mon && mon.batch) || []).forEach(x => bt.set(x.batch, { reg: num(x.single), bulk: num(x.bulk), beli: num(x.total), bayar: num(x.paid) }));
   const bKeys = [...bt.keys()].sort().slice(-12), bLbl = bKeys.map(k => bLabel(k));
   const cur = currentBatch(), today = new Date().toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 
@@ -108,9 +123,9 @@ vHome = function () {
   const dots = [...shown].map(k => { const [lo, la, dx, dy, end] = BRANCH_LOC[k], d = br.get(k) || { a: 0, b: 0, n: 0, sisa: 0 }, v = d.a + d.b;
     const r = v ? 7 + 13 * Math.sqrt(v / maxB) : 5, x = mx(lo), y = my(la);
     return `<g class="hd-pin" data-hbranch="${esc(k)}" tabindex="0"><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${r.toFixed(1)}" fill="${v ? (d.sisa ? "#e8a33d" : "#1d7448") : "#b9c6bd"}" fill-opacity=".85" stroke="#fff" stroke-width="2"/>
-      <title>${esc(k)} · Pembelian ${rp(v)} (Regular ${rp(d.a)} · Bulk ${rp(d.b)}) · ${d.n} GR · Belum dibayar ${rp(d.sisa)}</title></g>`; }).join("");
+      <title>${esc(k)} · Nilai PO ${rp(v)} (Regular ${rp(d.a)} · Bulk ${rp(d.b)}) · Dibayar ${rp(d.paid || 0)} · Belum dibayar ${rp(d.sisa)} · Reject ${rp(d.rej || 0)}</title></g>`; }).join("");
   const unknown = brRows.filter(r => !BRANCH_LOC[r.label] && r.label !== "Tanpa branch");
-  const map = `<svg viewBox="0 0 ${MAP.W} ${MAP.H}" class="hd-map" role="img" aria-label="Peta pembelian per branch">
+  const map = `<svg viewBox="0 0 ${MAP.W} ${MAP.H}" class="hd-map" role="img" aria-label="Peta nilai PO per branch">
     <rect width="${MAP.W}" height="${MAP.H}" fill="#e7f0f4" rx="10"/>
     <path d="${HG_MAP.NB}" fill="#eef1ec" stroke="#c9d3cc" stroke-width=".8" stroke-linejoin="round"/>
     <path d="${HG_MAP.ID}" fill="#d5e6d7" stroke="#97b59d" stroke-width=".8" stroke-linejoin="round"/>${dots}${labels}</svg>`;
@@ -125,13 +140,13 @@ vHome = function () {
   <div class="hd-grid">
     <div class="hd-col">
       <section class="panel hd-card"><header><h2>Indikator utama</h2><span class="hint">${esc(scopeLbl)}</span></header>
-        ${ki("Total pembelian", rp(tot), bills.length.toLocaleString("id-ID") + " purchase")}${ki("Sudah dibayar", rp(dibayar), tot ? Math.round(dibayar / tot * 100) + "% dari pembelian" : "—")}
-        ${ki("Belum dibayar", rp(belum), "semua periode")}${ki("GR (Inbound)", grN.toLocaleString("id-ID") + " GR", grArr.toLocaleString("id-ID") + " sudah diisi tgl kedatangan")}</section>
-      <section class="panel hd-card"><header><h2>Pembelian per branch</h2></header>
+        ${!mon ? '<div class="empty">Memuat nilai PO…</div>' : ki("Total nilai PO", rp(tot), fmt(M.po || 0) + " PO · " + fmt(M.items || 0) + " item") + ki("Paid", rp(dibayar), tot ? Math.round(dibayar / tot * 100) + "% dari total" : "—")
+          + ki("Unpaid", rp(belum), "belum dibayar & belum di-reject") + ki("Reject", rp(M.reject || 0), "item ditolak / batal / qty kurang") + ki("Selisih invoice", rp(M.selisih || 0), "nilai PO item lunas − nominal dibayar")}</section>
+      <section class="panel hd-card"><header><h2>Nilai PO per branch</h2></header>
         <div class="hd-legend" style="padding:0 16px"><span><i style="background:${C.reg}"></i>Regular</span><span><i style="background:${C.bulk}"></i>Bulk</span></div>${hbars(brRows)}</section>
     </div>
     <div class="hd-col">
-      <section class="panel hd-card"><header><h2>Peta branch</h2><span class="hint">Ukuran titik = nilai pembelian · <span style="color:#c27a12">●</span> ada yang belum dibayar · arahkan kursor ke titik</span></header>
+      <section class="panel hd-card"><header><h2>Peta branch</h2><span class="hint">Ukuran titik = nilai PO · <span style="color:#c27a12">●</span> ada yang belum dibayar · arahkan kursor ke titik</span></header>
         <div class="hd-mapwrap">${map}<div class="hd-tip" id="hdTip" hidden></div></div>
         ${unknown.length ? `<p class="hint" style="padding:0 16px">Belum ada lokasi di peta: ${unknown.map(r => esc(r.label)).join(", ")}</p>` : ""}</section>
       <section class="panel hd-card"><header><h2>Status PO Warehouse</h2><span class="hint">${S.hst.loading && !S.hst.data ? "Memuat…" : stTotal.toLocaleString("id-ID") + " PO sejak 1 Nov" + (scope === "all" ? "" : " · " + esc(monthLabel(period())))}</span></header>
@@ -139,8 +154,8 @@ vHome = function () {
     </div>
     <div class="hd-col">
       <section class="panel hd-card"><header><h2>Kesehatan proses</h2></header>
-        <div class="hd-gauges">${gauge(grN ? grArr / grN * 100 : 0, "Tgl kedatangan terisi", grArr + " dari " + grN + " GR")}${gauge(tot ? dibayar / tot * 100 : 0, "Sudah dibayar", rp(dibayar))}</div></section>
-      <section class="panel hd-card"><header><h2>Pembelian vs pembayaran</h2><span class="hint">per batch</span></header>${bKeys.length ? barLine(bLbl, bKeys.map(k => bt.get(k).beli), bKeys.map(k => bt.get(k).bayar), "Pembelian", "Dibayar") : '<div class="empty">Belum ada data.</div>'}</section>
+        <div class="hd-gauges">${gauge(grN ? grArr / grN * 100 : 0, "Tgl kedatangan terisi", grArr + " dari " + grN + " GR")}${gauge(tot - num(M.reject) > 0 ? (dibayar + num(M.selisih)) / (tot - num(M.reject)) * 100 : 0, "PO terselesaikan", "lunas dari nilai PO (tanpa reject)")}</div></section>
+      <section class="panel hd-card"><header><h2>Nilai PO vs dibayar</h2><span class="hint">per batch</span></header>${bKeys.length ? barLine(bLbl, bKeys.map(k => bt.get(k).beli), bKeys.map(k => bt.get(k).bayar), "Nilai PO", "Dibayar") : '<div class="empty">Belum ada data.</div>'}</section>
       <section class="panel hd-card"><header><h2>Regular vs Bulk</h2><span class="hint">per batch</span></header>${bKeys.length ? area2(bLbl, bKeys.map(k => bt.get(k).reg), bKeys.map(k => bt.get(k).bulk), "Regular", "Bulk") : '<div class="empty">Belum ada data.</div>'}</section>
     </div>
   </div>`;
