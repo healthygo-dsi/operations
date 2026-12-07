@@ -794,7 +794,7 @@ function vHome() {
 const ICONS = {"buy": "<path d=\"M3 4h2l2.5 11h10L20 7H7\"/><circle cx=\"9\" cy=\"19\" r=\"1.5\"/><circle cx=\"17\" cy=\"19\" r=\"1.5\"/>", "ok": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M8 12l3 3 5-6\"/>", "wait": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 7v5l3 2\"/>", "late": "<path d=\"M12 3l9 16H3z\"/><path d=\"M12 10v4M12 17v.5\"/>", "box": "<path d=\"M3 7l9-4 9 4-9 4z\"/><path d=\"M3 7v10l9 4 9-4V7M12 11v10\"/>", "pct": "<path d=\"M19 5L5 19\"/><circle cx=\"7\" cy=\"7\" r=\"2.5\"/><circle cx=\"17\" cy=\"17\" r=\"2.5\"/>", "layers": "<path d=\"M12 3l9 5-9 5-9-5z\"/><path d=\"M3 13l9 5 9-5\"/>", "coin": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .8-3 2s1.3 1.7 3 2 3 .8 3 2-1.3 2-3 2c-1.4 0-2.5-.5-3-1.5M12 6v12\"/>"};
 // Bulk Order boleh dicicil kapan saja (tidak dibatasi batch); Regular Order hanya PO di batch yang dibuka
 // PO Warehouse: dibayar per GR, hanya bila PO WH sudah Closed (semua item punya GR)
-const canPayPO = x => !!S.db && !x.rejected && !isPaid(x) && canEditType("billpay", kindOf(x)) && (x.whPo ? whAllGr(x.whPo) && !!x.arrival : (kindOf(x) === "bulk" || openBatches().includes(x.batch)));
+const canPayPO = x => !!S.db && !x.rejected && !isPaid(x) && canEditType("billpay", kindOf(x)) && (x.whPo ? !!x.arrival : (kindOf(x) === "bulk" || openBatches().includes(x.batch)));
 const kpiCard = (cls, label, val, sub, ic) => `<div class="kpi ${cls}">${ic ? `<span class="ic"><svg viewBox="0 0 24 24">${ICONS[ic]}</svg></span>` : ""}<span>${label}</span><b>${val}</b><small>${sub}</small></div>`;
 const shortRp = v => { const a = Math.abs(v); return a >= 1e9 ? (v / 1e9).toLocaleString("id-ID", { maximumFractionDigits: 1 }) + " M" : a >= 1e6 ? (v / 1e6).toLocaleString("id-ID", { maximumFractionDigits: 1 }) + " jt" : a >= 1e3 ? Math.round(v / 1e3) + " rb" : String(Math.round(v)); };
 const niceMax = v => { if (v <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); const n = v / p; return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p; };
@@ -1371,7 +1371,7 @@ function openDetail(id) {
   if (t.refNo) h += `<div><span>Untuk</span>${esc(t.refNo)}</div>`;
   if (t.payType) h += `<div><span>Jenis pembayaran</span>${esc(t.payType)}</div>`;
   h += `<div><span>Jumlah</span><b>${rp(t.total)}</b></div>`;
-  if (t.type === "bill" && t.final != null) h += `<div><span>Harga final Finance</span><b>${rp(t.final)}</b>${num(t.final) !== num(t.total) ? ` <span class="muted">(${rp(num(t.final) - num(t.total))} dari nilai GR)</span>` : ""}${t.payNote ? `<div class="muted">${esc(t.payNote)}</div>` : ""}</div>`;
+  if (t.type === "bill" && t.final != null && !(kindOf(t) === "single" && isPaid(t))) h += `<div><span>Harga final Finance</span><b>${rp(t.final)}</b>${num(t.final) !== num(t.total) ? ` <span class="muted">(${rp(num(t.final) - num(t.total))} dari nilai GR)</span>` : ""}${t.payNote ? `<div class="muted">${esc(t.payNote)}</div>` : ""}</div>`;
   if (t.type === "bill" && t.rejected) h += `<div><span>Pembayaran</span><span class="pill late">Ditolak Finance</span> <span class="muted">${esc(t.payNote || "")}</span></div>`;
   if (t.createdAt) { const [dIn, tIn] = wibParts(t.createdAt); h += `<div><span>Diinput</span>${fmtDate(dIn)}, ${tIn} WIB</div>`; }
   if (isDoc) h += `<div><span>Status</span>${statusPill(t)} <div class="muted">Sisa ${rp(outstanding(t))}</div></div>`;

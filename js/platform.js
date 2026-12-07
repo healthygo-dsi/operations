@@ -319,6 +319,7 @@
     async stockCard(branch, item) { return (await q(sb.rpc("hg_stock_card", { p_branch: branch, p_item: item }))) || []; },
     async settingGet(key) { const r = await q(sb.from("app_settings").select("value").eq("key", key)); return r && r[0] ? r[0].value : ""; },
     async settingSet(key, value) { return q(sb.from("app_settings").upsert({ key, value }, { onConflict: "key" }).select("key")); },
+    async poClose(noPo, close, note) { return q(sb.rpc("hg_po_close", { p_no_po: noPo, p_close: !!close, p_note: note || "" })); },
     async payDecide(rows) { return q(sb.rpc("hg_pay_decide", { p_rows: rows })); },
     async setArrival(items, payType) { return q(sb.rpc("hg_set_arrival", { p_items: items, p_pay_type: payType || "Full Payment" })); },
     async unconfirmGr(nobuk) { return q(sb.rpc("hg_unconfirm_gr", { p_nobuk: nobuk })); },
