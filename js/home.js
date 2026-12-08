@@ -101,7 +101,7 @@ function homeMoney(from, to) {
 // Main Dashboard punya filter branch sendiri; default semua branch
 const homeBranch = () => seesAll() ? (S.hBranch || "") : ((S.me && S.me.branch) || "");
 const _homeRender0 = render;
-render = function () { _homeRender0.apply(this, arguments); const b = document.getElementById("branch"); if (b && b.closest(".period")) b.closest(".period").style.display = S.view === "home" ? "none" : ""; };
+render = function () { _homeRender0.apply(this, arguments); const b = document.getElementById("branch"); if (b && b.closest(".period")) b.closest(".period").style.display = S.view === "home" ? "none" : ""; const tv = document.getElementById("hTv"); if (tv) tv.hidden = S.view !== "home"; };
 function homeLoadStatus(from, to) {
   if (!S.db || !S.db.whStatusCounts) return;
   const key = [from, to || "", homeBranch()].join("|");
@@ -241,7 +241,7 @@ function vHomeCost() {
   const opt = (v, l, c) => `<option value="${esc(v)}" ${v === c ? "selected" : ""}>${esc(l)}</option>`;
   const months = [...new Set(BATCHES.map(b => ((batchPeriod(b) || {}).start || "").slice(0, 7)).filter(m => m && m <= todayStr().slice(0, 7)))].sort().reverse();
   const today2 = new Date().toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
-  let h = `<section class="hd-top">${homeTabs()}<div><b>${esc(today2)}</b><span class="muted"> · Batch berjalan </span><b>${esc(cur ? bLabel(cur) : "—")}</b></div>
+  let h = `<section class="hd-top">${homeTabs()}<div class="hd-date"><b>${esc(today2)}</b><span class="muted"> · Batch berjalan </span><b>${esc(cur ? bLabel(cur) : "—")}</b></div>
       <span style="flex:1"></span>
       <span class="row" style="gap:6px"><label for="hPer" class="muted">Periode</label><select id="hPer">${opt("batch", "Per batch", P.per)}${opt("month", "Per bulan", P.per)}</select>
         ${P.per === "month" ? `<select id="hMonth" aria-label="Bulan">${months.map(m => opt(m, monthLabel(m), S.hMonth || todayStr().slice(0, 7))).join("")}</select>` : batchPicker("hBatch", P.b, { list: BATCHES.filter(k => ((batchPeriod(k) || {}).start || "") <= todayStr()) })}</span>
@@ -362,7 +362,7 @@ function vHomePo() {
   </div>`;
 }
 
-const homeTabs = () => `<div class="hd-tabs" role="tablist"><button type="button" role="tab" class="${(S.hTab || "cost") === "cost" ? "on" : ""}" aria-selected="${(S.hTab || "cost") === "cost"}" data-htab="cost">Cost Recap</button><button type="button" role="tab" class="${S.hTab === "po" ? "on" : ""}" aria-selected="${S.hTab === "po"}" data-htab="po">Dashboard</button></div><button class="btn sm hd-tvbtn" id="hTv" title="Seluruh dashboard layar penuh untuk TV">${document.body.classList.contains("tv") ? "✕ Keluar TV" : "📺 Mode TV"}</button>`;
+const homeTabs = () => `<div class="hd-tabs" role="tablist"><button type="button" role="tab" class="${(S.hTab || "cost") === "cost" ? "on" : ""}" aria-selected="${(S.hTab || "cost") === "cost"}" data-htab="cost">Cost Recap</button><button type="button" role="tab" class="${S.hTab === "po" ? "on" : ""}" aria-selected="${S.hTab === "po"}" data-htab="po">Dashboard</button></div>${document.body.classList.contains("tv") ? '<button class="btn sm" id="hTvOff" title="Keluar Mode TV">✕ Keluar Mode TV</button>' : ""}`;
 vHome = function () { return S.hTab === "po" ? vHomePo() : vHomeCost(); };
 
 BATCH_HOOKS.hBatch = y => { const l = BATCHES.filter(k => bYearOf(k) === +y && (batchPeriod(k) || {}).start <= todayStr()); S.hBatch = l.slice(-1)[0] || S.hBatch; };
@@ -418,7 +418,7 @@ document.addEventListener("click", e => {
     if (document.fullscreenElement) return;
     S.hBranch = S.hBranch === pin.dataset.hbranch ? "" : pin.dataset.hbranch; return render();
   }
-  if (e.target.id !== "hTv") return;
+  const tvb = e.target.closest && e.target.closest("#hTv,#hTvOff"); if (!tvb) return;
   const on = !document.body.classList.contains("tv");
   document.body.classList.toggle("tv", on);
   try { if (on && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen(); else if (!on && document.fullscreenElement) document.exitFullscreen(); } catch { /* abaikan */ }

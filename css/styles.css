@@ -298,3 +298,7 @@ body.tv #view{max-width:none}
 .hd-hrow .bar{overflow:visible}
 .hd-tvbtn{white-space:nowrap}
 .hd-top{flex-wrap:wrap;row-gap:10px}
+.hd-tvtop{display:grid;place-items:center;width:42px;height:42px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--leaf);cursor:pointer}
+.hd-tvtop[hidden]{display:none}
+.hd-tvtop:hover{border-color:#97b59d;background:var(--leaf-soft)}
+@media (max-width:1500px){.hd-date{display:none}}
