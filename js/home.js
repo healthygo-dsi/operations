@@ -64,6 +64,26 @@ function area2(labels, a, b, nameA, nameB) {
     <div class="hd-legend"><span><i style="background:${C.reg}"></i>${nameA}</span><span><i style="background:${C.bulk}"></i>${nameB}</span></div>`;
 }
 
+// garis banyak seri: series [name, color, values, dashed]
+function lines3(labels, series) {
+  const W = 340, H = 170, pl = 40, pb = 22, pt = 10, n = labels.length, max = Math.max(...series.flatMap(x => x[2]), 1);
+  const x = i => pl + (n <= 1 ? (W - pl) / 2 : i * (W - pl - 8) / (n - 1)), y = v => pt + (H - pt - pb) * (1 - v / max);
+  const ticks = [0, .5, 1].map(f => `<line x1="${pl}" x2="${W - 4}" y1="${y(max * f)}" y2="${y(max * f)}" stroke="${C.grid}"/><text x="${pl - 4}" y="${y(max * f) + 3}" text-anchor="end" font-size="9" fill="${C.muted}">${hdRp(max * f)}</text>`).join("");
+  const ls = series.map(([nm, col, vals, dash]) => `<polyline points="${vals.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ")}" fill="none" stroke="${col}" stroke-width="2"${dash ? ' stroke-dasharray="5 4"' : ""}/>`
+    + vals.map((v, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="2.8" fill="${col}"><title>${esc(labels[i])}: ${esc(nm)} ${rp(Math.round(v))}</title></circle>`).join("")).join("");
+  const xl = labels.map((l, i) => `<text x="${x(i).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="9" fill="${C.muted}">${esc(l)}</text>`).join("");
+  return `<svg viewBox="0 0 ${W} ${H}" class="hd-chart" role="img" aria-label="${series.map(s => s[0]).join(", ")}">${ticks}${ls}${xl}</svg>
+    <div class="hd-legend">${series.map(([nm, col]) => `<span><i style="background:${col}"></i>${esc(nm)}</span>`).join("")}</div>`;
+}
+function colBars(labels, vals, name, col) {
+  const W = 340, H = 170, pl = 40, pb = 22, pt = 14, n = labels.length || 1, max = Math.max(...vals, 1), bw = (W - pl - 6) / n, y = v => pt + (H - pt - pb) * (1 - v / max);
+  const ticks = [0, .5, 1].map(f => `<line x1="${pl}" x2="${W - 4}" y1="${y(max * f)}" y2="${y(max * f)}" stroke="${C.grid}"/><text x="${pl - 4}" y="${y(max * f) + 3}" text-anchor="end" font-size="9" fill="${C.muted}">${hdRp(max * f)}</text>`).join("");
+  const bs = vals.map((v, i) => `<rect x="${(pl + i * bw + bw * .18).toFixed(1)}" y="${y(v).toFixed(1)}" width="${(bw * .64).toFixed(1)}" height="${(H - pb - y(v)).toFixed(1)}" fill="${col}" rx="2"><title>${esc(labels[i])}: ${fmt(v)} box</title></rect>`
+    + (v ? `<text x="${(pl + i * bw + bw / 2).toFixed(1)}" y="${(y(v) - 3).toFixed(1)}" text-anchor="middle" font-size="8.5" fill="${C.muted}">${hdRp(v)}</text>` : "")).join("");
+  const xl = labels.map((l, i) => `<text x="${(pl + i * bw + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="9" fill="${C.muted}">${esc(l)}</text>`).join("");
+  return `<svg viewBox="0 0 ${W} ${H}" class="hd-chart" role="img" aria-label="${esc(name)}">${ticks}${bs}${xl}</svg><div class="hd-legend"><span><i style="background:${col}"></i>${esc(name)}</span></div>`;
+}
+
 /* ---- jumlah PO per status (server) ---- */
 S.hst = { key: "", data: null, loading: false };
 S.hmon = { key: "", data: null, loading: false };
@@ -225,8 +245,7 @@ function vHomeCost() {
       <span style="flex:1"></span>
       <span class="row" style="gap:6px"><label for="hPer" class="muted">Periode</label><select id="hPer">${opt("batch", "Per batch", P.per)}${opt("month", "Per bulan", P.per)}</select>
         ${P.per === "month" ? `<select id="hMonth" aria-label="Bulan">${months.map(m => opt(m, monthLabel(m), S.hMonth || todayStr().slice(0, 7))).join("")}</select>` : batchPicker("hBatch", P.b, { list: BATCHES.filter(k => ((batchPeriod(k) || {}).start || "") <= todayStr()) })}</span>
-      <span class="row" style="gap:6px"><label for="hBranch" class="muted">Branch</label><select id="hBranch">${branchOptsHtml(hb, "Semua branch")}</select></span>
-      <button class="btn" id="hTv" title="Seluruh dashboard layar penuh untuk TV">${document.body.classList.contains("tv") ? "Keluar layar penuh" : "Mode TV"}</button></section>`;
+      <span class="row" style="gap:6px"><label for="hBranch" class="muted">Branch</label><select id="hBranch">${branchOptsHtml(hb, "Semua branch")}</select></span></section>`;
   if (!P.batches.length) return h + `<section class="panel"><div class="empty">Belum ada batch di periode ini (cek Master Batch).</div></section>`;
   if (!data) return h + `<section class="panel"><div class="empty">Memuat data biaya…</div></section>`;
   const C0 = homeCostCalc(P.batches, data), Cp = homeCostCalc(P.prev, data), pick = C => hb ? (C.by(hb) || null) : C.T;
@@ -242,7 +261,7 @@ function vHomeCost() {
     .sort((a, b) => ({ over: 0, ok: 1, "": 2 }[a.status] - { over: 0, ok: 1, "": 2 }[b.status]) || (b.fcBox || 0) - (a.fcBox || 0));
   const unknown = rowsAll.filter(r => !BRANCH_LOC[r.branch]);
   // tren
-  const T = TR.map(x => { const c = homeCostCalc(x.batches, data), y = pick(c) || {}; return { label: x.label, fc: y.fcBox || 0, tg: y.target || 0, act: y.actBox || 0 }; });
+  const T = TR.map(x => { const c = homeCostCalc(x.batches, data), y = pick(c) || {}; return { label: x.label, fc: y.fcBox || 0, tg: y.target || 0, act: y.actBox || 0, box: y.box || 0 }; });
   const pctGauge = (v, label, sub, bad) => gauge(v == null ? 0 : v * 100, label, sub, v == null ? C.grid : bad ? "#d64545" : "#1d7448");
   h += `<div class="hd-grid">
     <div class="hd-col">
@@ -268,8 +287,8 @@ function vHomeCost() {
     <div class="hd-col">
       <section class="panel hd-card"><header><h2>Persentase biaya</h2><span class="hint">÷ avg price</span></header>
         <div class="hd-gauges">${pctGauge(X.pFc, "% Food cost", X.fcBox != null ? rpBox(X.fcBox) + "/box" : "—", X.status === "over")}${gauge(X.pCost == null ? 0 : X.pCost * 100, "% Cost", X.actBox != null ? rpBox(X.actBox) + "/box" : "—", X.pCost == null ? C.grid : C.pay)}</div></section>
-      <section class="panel hd-card"><header><h2>Food cost/box vs target</h2><span class="hint">${P.per === "month" ? "per bulan" : "per batch"}</span></header>${T.length ? barLine(T.map(x => x.label), T.map(x => x.fc), T.map(x => x.tg), "Food cost/box", "Target cost/box") : '<div class="empty">Belum ada data.</div>'}</section>
-      <section class="panel hd-card"><header><h2>Food cost vs actual cost</h2><span class="hint">per box · ${P.per === "month" ? "per bulan" : "per batch"}</span></header>${T.length ? area2(T.map(x => x.label), T.map(x => x.fc), T.map(x => x.act), "Food cost/box", "Actual cost/box") : '<div class="empty">Belum ada data.</div>'}</section>
+      <section class="panel hd-card"><header><h2>Food cost vs actual cost vs target</h2><span class="hint">per box · ${P.per === "month" ? "per bulan" : "per batch"}</span></header>${T.length ? lines3(T.map(x => x.label), [["Food cost/box", "#1d7448", T.map(x => x.fc)], ["Actual cost/box", "#e8a33d", T.map(x => x.act)], ["Target cost/box", "#d64545", T.map(x => x.tg), 1]]) : '<div class="empty">Belum ada data.</div>'}</section>
+      <section class="panel hd-card"><header><h2>Trend box</h2><span class="hint">box HG · ${P.per === "month" ? "per bulan" : "per batch"}</span></header>${T.length ? colBars(T.map(x => x.label), T.map(x => x.box), "Total box", "#2f6fb0") : '<div class="empty">Belum ada data.</div>'}</section>
     </div>
   </div>
   <section class="panel hd-card" style="margin-top:14px"><header><h2>Per branch · ${esc(P.label)}</h2><span class="hint">urut: Over Budget dulu · klik baris untuk filter branch</span></header>
@@ -318,7 +337,7 @@ function vHomePo() {
       <span style="flex:1"></span>
       <span class="row" style="gap:6px"><label for="hBranch" class="muted">Branch</label><select id="hBranch">${branchOptsHtml(homeBranch(), "Semua branch")}</select></span>
       <span class="row" style="gap:6px"><label for="hScope" class="muted">Cakupan</label><select id="hScope">${opt("period", "Periode " + monthLabel(period()), scope)}${opt("all", "Semua periode", scope)}</select></span>
-      <button class="btn" id="hTv" title="Seluruh dashboard layar penuh untuk TV">${document.body.classList.contains("tv") ? "Keluar layar penuh" : "Mode TV"}</button></section>
+      </section>
   <div class="hd-grid">
     <div class="hd-col">
       <section class="panel hd-card"><header><h2>Indikator utama · By PO</h2><span class="hint">${esc(scopeLbl)} · tanggal PO</span></header>
@@ -343,7 +362,7 @@ function vHomePo() {
   </div>`;
 }
 
-const homeTabs = () => `<div class="hd-tabs" role="tablist"><button type="button" role="tab" class="${(S.hTab || "cost") === "cost" ? "on" : ""}" aria-selected="${(S.hTab || "cost") === "cost"}" data-htab="cost">Cost Recap</button><button type="button" role="tab" class="${S.hTab === "po" ? "on" : ""}" aria-selected="${S.hTab === "po"}" data-htab="po">Dashboard</button></div>`;
+const homeTabs = () => `<div class="hd-tabs" role="tablist"><button type="button" role="tab" class="${(S.hTab || "cost") === "cost" ? "on" : ""}" aria-selected="${(S.hTab || "cost") === "cost"}" data-htab="cost">Cost Recap</button><button type="button" role="tab" class="${S.hTab === "po" ? "on" : ""}" aria-selected="${S.hTab === "po"}" data-htab="po">Dashboard</button></div><button class="btn sm hd-tvbtn" id="hTv" title="Seluruh dashboard layar penuh untuk TV">${document.body.classList.contains("tv") ? "✕ Keluar TV" : "📺 Mode TV"}</button>`;
 vHome = function () { return S.hTab === "po" ? vHomePo() : vHomeCost(); };
 
 BATCH_HOOKS.hBatch = y => { const l = BATCHES.filter(k => bYearOf(k) === +y && (batchPeriod(k) || {}).start <= todayStr()); S.hBatch = l.slice(-1)[0] || S.hBatch; };
