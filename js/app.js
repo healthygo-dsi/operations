@@ -741,7 +741,7 @@ function vDashboard() {
   const ccAmt = (x, cc) => (x.items || []).filter(i => (i.cat || "") === cc).reduce((s, i) => s + num(i.amount), 0);
   const allBills = TX().filter(x => x.type === "bill" && bMatch(x.batch, fBatch, S.byear.dBatch) && (!fOT || (x.orderType || "Bahan Baku") === fOT) && share(x) > 0);
   const bills = allBills.filter(inScope);
-  const paidOf = x => round(num(x.total) - outstanding(x));
+  const paidOf = x => round(x.paidDirect ? num(x.total) : paidFor(x.id));   // nominal yang benar-benar dibayar
   const agg = (keyFn, none) => {
     const m = new Map();
     bills.forEach(b => { const r = share(b), k = keyFn(b) || none; const a = m.get(k) || { key: k, po: 0, beli: 0, bayar: 0, pending: 0, late: 0, branches: new Set() }; a.po++; a.beli += num(b.total) * r; a.bayar += paidOf(b) * r; a.pending += outstanding(b) * r; if (outstanding(b) > 0 && b.due && b.due < todayStr()) a.late += outstanding(b) * r; a.branches.add(b.branch || "—"); m.set(k, a); });
@@ -757,13 +757,13 @@ function vDashboard() {
   const byOT = isBulk() ? agg(b => b.orderType || "Bahan Baku", "Bahan Baku").sort((a, b) => ORDER_TYPES.indexOf(a.key) - ORDER_TYPES.indexOf(b.key)) : [];
   const partial = bills.filter(x => !isPaid(x) && paidFor(x.id) > 0);
   const tot = byBranch.reduce((s, a) => ({ po: s.po + a.po, beli: s.beli + a.beli, bayar: s.bayar + a.bayar, pending: s.pending + a.pending, late: s.late + a.late }), { po: 0, beli: 0, bayar: 0, pending: 0, late: 0 });
-  const pendingAll = allBills.filter(x => outstanding(x) > 0).sort((a, b) => (a.date || "").localeCompare(b.date || ""));
+  const pendingAll = bills.filter(x => outstanding(x) > 0).sort((a, b) => (a.date || "").localeCompare(b.date || ""));
   const pend = x => outstanding(x) * share(x);
   const pendTotal = pendingAll.reduce((s, x) => s + pend(x), 0);
   const pendPg = pgRows("dash_" + S.kind, [S.branch, fBatch, S.byear.dBatch, fCC, fOT].join("|"), pendingAll);
   // selisih nominal yang benar-benar dibayar Finance vs nilai PO (revisi harga supplier)
   const paidBills = bills.filter(isPaid), realPaid = paidBills.reduce((s, x) => s + (x.paidDirect ? num(x.total) : paidFor(x.id)) * share(x), 0);
-  const payDiff = realPaid - paidBills.reduce((s, x) => s + num(x.total) * share(x), 0);
+  const payDiff = paidBills.reduce((s, x) => s + num(x.total) * share(x), 0) - realPaid;   // sama dengan Selisih invoice: nilai GR lunas − dibayar
   const scopeLbl = scope === "all" ? "semua periode" : monthLabel(period());
   const batches = [...new Set(TX().filter(x => x.type === "bill").map(x => x.batch).filter(Boolean))].sort((a, b) => b.localeCompare(a, "id", { numeric: true }));
   const filtLbl = [S.branch || "semua branch", fBatch ? "batch " + bFull(fBatch) : S.byear.dBatch ? "tahun " + S.byear.dBatch : "semua batch", ...(isBulk() ? [fOT ? "tipe " + fOT : "semua tipe order"] : []), fCC ? "cost center " + fCC : "semua cost center", scopeLbl].join(" · ");
@@ -777,13 +777,13 @@ function vDashboard() {
       <span class="row" style="gap:6px"><label for="dCC" class="muted">Cost center</label><select id="dCC">${opt("", "Semua cost center", fCC)}${ccList().map(c => opt(c.key, c.label, fCC)).join("")}</select></span>
       <span class="row" style="gap:6px"><label for="dScope" class="muted">Cakupan</label><select id="dScope">${opt("period", "Periode terpilih (" + monthLabel(period()) + ")", scope)}${opt("all", "Semua periode", scope)}</select></span>
       ${(seesAll() && S.branch) || fBatch || S.byear.dBatch || fCC || fOT || scope !== "period" ? '<button class="btn sm" id="dReset">Reset filter</button>' : ""}
-    </div><div class="body hint" style="padding-top:0">Menampilkan: ${esc(filtLbl)}. Belum dibayar dihitung dari semua PO yang belum dilunasi Finance (tidak dibatasi periode).${fCC ? " Dengan filter cost center, nilai PO campuran dihitung sesuai porsi item " + esc(fCC) + "-nya." : ""}</div></section>${poMoneyPanel(isBulk() ? "bulk" : "single", scope === "all" ? "2026-11-01" : (f < "2026-11-01" ? "2026-11-01" : f), scope === "all" ? null : t, fBatch)}
+    </div><div class="body hint" style="padding-top:0">Menampilkan: ${esc(filtLbl)}. Kartu Nilai PO menghitung semua PO (termasuk yang barangnya belum datang); kartu Pembelian di bawahnya hanya barang yang sudah datang (GR).${fCC ? " Dengan filter cost center, nilai PO campuran dihitung sesuai porsi item " + esc(fCC) + "-nya." : ""}</div></section>${poMoneyPanel(isBulk() ? "bulk" : "single", scope === "all" ? "2026-11-01" : (f < "2026-11-01" ? "2026-11-01" : f), scope === "all" ? null : t, fBatch)}
   <section class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))">
     ${kpi("", "Total pembelian", rp(tot.beli), tot.po + " PO · " + esc(scopeLbl), "buy")}
     ${kpi("good", "Sudah dibayar", rp(tot.bayar), tot.beli ? Math.round(tot.bayar / tot.beli * 100) + "% dari pembelian" : "—", "ok")}
     ${kpi(round(pendTotal) ? "warn" : "good", "Belum dibayar", rp(pendTotal), pendingAll.length + " PO menunggu Finance", "wait")}
     ${isBulk() ? kpi(partial.length ? "warn" : "good", "Sedang dicicil", rp(partial.reduce((s, x) => s + outstanding(x), 0)), partial.length ? "Sisa dari " + partial.length + " PO yang sudah dibayar sebagian" : "Tidak ada PO yang dicicil", "late")
-      : kpi(round(payDiff) ? "warn" : "good", "Selisih bayar vs PO", (payDiff > 0 ? "+" : "") + rp(payDiff), paidBills.length ? "Revisi harga dari " + paidBills.length + " PO lunas" : "Belum ada PO lunas", "late")}
+      : kpi(round(payDiff) ? "warn" : "good", "Selisih invoice", rp(payDiff), paidBills.length ? "nilai GR lunas − dibayar · " + paidBills.length + " PO lunas" : "Belum ada PO lunas", "coin")}
   </section>
   ${dashCharts(bills, byBranch, byBatch, tot, scope, share, fBatch)}
   <section class="panel"><header><h2>Belum dibayar</h2><span class="hint">Urut tanggal PO terlama</span></header>
