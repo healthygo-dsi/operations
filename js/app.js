@@ -695,13 +695,40 @@ function poMoneyPanel(kind, from, to) {
   if (!S.pmon[key] && S.db && S.db.poMoney) { S.pmon[key] = { loading: true }; S.db.poMoney(from, to, S.branch, kind).then(d => { S.pmon[key] = { data: d }; render(); }).catch(e => { S.pmon[key] = { err: e.message || String(e) }; render(); }); }
   const c = S.pmon[key] || {}, M = (c.data && c.data.tot) || {};
   if (!c.data) return `<section class="panel"><div class="empty">${c.err ? esc(c.err) : "Memuat nilai PO…"}</div></section>`;
+  S.pmCtx = { from, to, branch: S.branch, kind };
+  const ck = (html, b) => html.replace('<div class="kpi ', `<div role="button" tabindex="0" title="Klik untuk rincian per PO" data-pmb="${b}" class="kpi click `);
   const tot = num(M.total), p = v => tot ? " · " + (num(v) / tot * 100).toLocaleString("id-ID", { maximumFractionDigits: 1 }) + "%" : "";
   return `<section class="panel"><header><h2>Nilai PO ${kind === "bulk" ? "Bulk" : "Regular"}</h2><span class="hint">${fmt(M.po || 0)} PO approved sejak ${fmtDate(from)}${to ? " s/d " + fmtDate(to) : ""}. Langsung dihitung sejak PO dibuat, tidak menunggu pembayaran.</span></header>
     <div class="body"><div class="kpis" style="grid-template-columns:repeat(5,minmax(0,1fr))">
-      ${kpiCard("", "Total nilai PO", rp(tot), fmt(M.items || 0) + " item", "buy")}${kpiCard("good", "Paid", rp(M.paid), "sudah dibayar" + p(M.paid), "ok")}
-      ${kpiCard("warn", "Unpaid", rp(M.unpaid), "belum dibayar" + p(M.unpaid), "wait")}${kpiCard("bad", "Reject", rp(M.reject), "ditolak / batal / qty kurang" + p(M.reject), "late")}
-      ${kpiCard("", "Selisih invoice", rp(M.selisih), "nilai PO item lunas − dibayar", "coin")}</div></div></section>`;
+      ${ck(kpiCard("", "Total nilai PO", rp(tot), fmt(M.items || 0) + " item", "buy"), "total")}${ck(kpiCard("good", "Paid", rp(M.paid), "sudah dibayar" + p(M.paid), "ok"), "paid")}
+      ${ck(kpiCard("warn", "Unpaid", rp(M.unpaid), "belum dibayar" + p(M.unpaid), "wait"), "unpaid")}${ck(kpiCard("bad", "Reject", rp(M.reject), "ditolak / batal / qty kurang" + p(M.reject), "late"), "reject")}
+      ${ck(kpiCard("", "Selisih invoice", rp(M.selisih), "nilai PO item lunas − dibayar", "coin"), "selisih")}</div></div></section>`;
 }
+// rincian per PO saat kartu nilai PO diklik
+const PM_LABEL = { total: "Total nilai PO", paid: "Paid", unpaid: "Unpaid", reject: "Reject", selisih: "Selisih invoice" };
+async function pmOpen(bucket, ctx, page = 1, q = "") {
+  S.pmList = { bucket, ctx, page, q };
+  openModal(PM_LABEL[bucket] + " · rincian per PO", '<div class="empty">Memuat…</div>');
+  let d; try { d = await S.db.poMoneyList({ bucket, ...ctx, q, limit: 50, offset: (page - 1) * 50 }); } catch (e) { $("#mBody").innerHTML = `<div class="banner">${esc(e.message || e)}</div>`; return; }
+  if (!S.pmList || S.pmList.bucket !== bucket || S.pmList.page !== page) return;
+  const pages = Math.max(1, Math.ceil(d.total / 50));
+  $("#mBody").innerHTML = `<div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:10px"><span class="hint">${fmt(d.total)} PO · ${rp(d.sum)}${ctx.branch ? " · " + esc(ctx.branch) : ""}${ctx.kind ? " · " + (ctx.kind === "bulk" ? "Bulk" : "Regular") : ""} · PO ${fmtDate(ctx.from)}${ctx.to ? " s/d " + fmtDate(ctx.to) : ""}</span>
+      <span style="flex:1"></span><input type="search" id="pmQ" placeholder="Cari No PO" value="${esc(q)}" style="max-width:220px"></div>
+    ${d.rows.length ? `<div class="tw"><table><thead><tr><th>No PO</th><th>Tanggal PO</th><th>Branch</th><th>Supplier</th><th class="n">Nilai PO (Rp)</th><th class="n">${PM_LABEL[bucket]} (Rp)</th><th>Item</th></tr></thead><tbody>
+      ${d.rows.map(r => `<tr class="click" data-pmpo="${esc(r.no_po)}" tabindex="0"><td style="white-space:nowrap"><b>${esc(r.no_po)}</b></td><td>${fmtDate(r.po_date)}</td><td>${esc(r.branch)}</td><td>${esc(r.supplier || "—")}</td>
+        <td class="n">${fmt(r.po_val)}</td><td class="n"><b>${fmt(r.amt)}</b></td><td>${bucket === "total" ? fmt(r.items) + " item" : fmt(r.hit) + " dari " + fmt(r.items) + ' item<div class="hint">' + esc(r.item_list || "") + "</div>"}</td></tr>`).join("")}
+      </tbody></table></div>` : '<div class="empty">Tidak ada PO.</div>'}
+    ${pages > 1 ? `<div class="row" style="justify-content:flex-end;gap:8px;margin-top:8px"><button class="btn sm" data-pmpg="${page - 1}" ${page <= 1 ? "disabled" : ""}>‹ Sebelumnya</button><span class="hint">Halaman ${page} / ${pages}</span><button class="btn sm" data-pmpg="${page + 1}" ${page >= pages ? "disabled" : ""}>Berikutnya ›</button></div>` : ""}
+    <p class="hint" style="margin-top:8px">Klik baris untuk membuka PO.</p>`;
+}
+document.addEventListener("click", e => {
+  const c = e.target.closest && e.target.closest("[data-pmb],[data-pmpo],[data-pmpg]"); if (!c) return;
+  if (c.dataset.pmb) return pmOpen(c.dataset.pmb, c.dataset.pmctx === "home" ? S.hmCtx : S.pmCtx);
+  if (c.dataset.pmpg) return pmOpen(S.pmList.bucket, S.pmList.ctx, +c.dataset.pmpg, S.pmList.q);
+  if (c.dataset.pmpo) { closeModal(); return whOpen(c.dataset.pmpo, canView("pembayaran") || canView("b_pembayaran") ? "payment" : "view"); }
+});
+document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches && e.target.matches("[data-pmb],[data-pmpo]")) e.target.click(); });
+document.addEventListener("input", e => { if (e.target.id !== "pmQ" || !S.pmList) return; clearTimeout(S.pmT); const v = e.target.value; S.pmT = setTimeout(() => pmOpen(S.pmList.bucket, S.pmList.ctx, 1, v), 350); });
 // data PO segar setiap pembayaran / keputusan berubah
 window.addEventListener("hashchange", () => { S.pmon = {}; if (S.hmon) S.hmon.key = ""; });
 function vDashboard() {

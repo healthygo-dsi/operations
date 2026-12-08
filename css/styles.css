@@ -245,3 +245,7 @@ body.tv aside.side,body.tv header.top{display:none!important}
 body.tv .app{grid-template-columns:1fr!important}
 body.tv main{margin-left:0!important}
 body.tv #view{max-width:none}
+/* kartu yang bisa diklik untuk rincian */
+.kpi.click,.hd-ki.click{cursor:pointer;transition:box-shadow .15s,transform .15s}
+.kpi.click:hover,.kpi.click:focus-visible{box-shadow:0 4px 14px rgba(23,38,30,.12);transform:translateY(-1px);outline:none}
+.hd-ki.click:hover,.hd-ki.click:focus-visible{background:var(--leaf-soft);outline:none}

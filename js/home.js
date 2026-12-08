@@ -131,7 +131,8 @@ vHome = function () {
     <path d="${HG_MAP.ID}" fill="#d5e6d7" stroke="#97b59d" stroke-width=".8" stroke-linejoin="round"/>${dots}${labels}</svg>`;
 
   const opt = (v, l, c) => `<option value="${esc(v)}" ${v === c ? "selected" : ""}>${esc(l)}</option>`;
-  const ki = (label, val, sub) => `<div class="hd-ki"><span>${label}</span><b>${val}</b><small>${sub}</small></div>`;
+  S.hmCtx = { from: mFrom, to: mTo, branch: homeBranch(), kind: "" };
+  const ki = (label, val, sub, b) => `<div class="hd-ki${b ? " click" : ""}"${b ? ` role="button" tabindex="0" title="Klik untuk rincian per PO" data-pmb="${b}" data-pmctx="home"` : ""}><span>${label}</span><b>${val}</b><small>${sub}</small></div>`;
   return `<section class="hd-top"><div><b>${esc(today)}</b><span class="muted"> · Batch berjalan </span><b>${esc(cur ? bFull(cur) : "—")}</b></div>
       <span style="flex:1"></span>
       <span class="row" style="gap:6px"><label for="hBranch" class="muted">Branch</label><select id="hBranch">${branchOptsHtml(homeBranch(), "Semua branch")}</select></span>
@@ -140,8 +141,8 @@ vHome = function () {
   <div class="hd-grid">
     <div class="hd-col">
       <section class="panel hd-card"><header><h2>Indikator utama</h2><span class="hint">${esc(scopeLbl)}</span></header>
-        ${!mon ? '<div class="empty">Memuat nilai PO…</div>' : ki("Total nilai PO", rp(tot), fmt(M.po || 0) + " PO · " + fmt(M.items || 0) + " item") + ki("Paid", rp(dibayar), tot ? Math.round(dibayar / tot * 100) + "% dari total" : "—")
-          + ki("Unpaid", rp(belum), "belum dibayar & belum di-reject") + ki("Reject", rp(M.reject || 0), "item ditolak / batal / qty kurang") + ki("Selisih invoice", rp(M.selisih || 0), "nilai PO item lunas − nominal dibayar")}</section>
+        ${!mon ? '<div class="empty">Memuat nilai PO…</div>' : ki("Total nilai PO", rp(tot), fmt(M.po || 0) + " PO · " + fmt(M.items || 0) + " item", "total") + ki("Paid", rp(dibayar), tot ? Math.round(dibayar / tot * 100) + "% dari total" : "—", "paid")
+          + ki("Unpaid", rp(belum), "belum dibayar & belum di-reject", "unpaid") + ki("Reject", rp(M.reject || 0), "item ditolak / batal / qty kurang", "reject") + ki("Selisih invoice", rp(M.selisih || 0), "nilai PO item lunas − nominal dibayar", "selisih")}</section>
       <section class="panel hd-card"><header><h2>Nilai PO per branch</h2></header>
         <div class="hd-legend" style="padding:0 16px"><span><i style="background:${C.reg}"></i>Regular</span><span><i style="background:${C.bulk}"></i>Bulk</span></div>${hbars(brRows)}</section>
     </div>
