@@ -177,39 +177,47 @@ function stkBatches(sum) {
   const set = new Set(sum.map(r => r.batch).filter(Boolean)); const cur = currentBatch(); if (cur) set.add(cur);
   return [...set].sort();
 }
+// hitungan Food Cost satu batch (dipakai tampilan & unduhan Excel)
+function stkCostModel(sum, box, b, batches) {
+  const bi = batches.indexOf(b), prev = bi > 0 ? batches[bi - 1] : "";
+  const agg = (batch, grp, kinds, field = "amount") => sum.filter(r => r.batch === batch && (!grp || r.grp === grp) && kinds.includes(r.kind)).reduce((s, r) => s + num(r[field]), 0);
+  const upto = (batch, grp, field = "amount") => sum.filter(r => r.batch < batch && (!grp || r.grp === grp)).reduce((s, r) => s + (r.kind === "in" || r.kind === "return" ? 1 : r.kind === "out" ? -1 : 0) * num(r[field]), 0);
+  const fc = (batch, grp) => agg(batch, grp, ["out"]) - agg(batch, grp, ["return"]);
+  const cpb = batch => box[batch] ? fc(batch, "") / box[batch] : null;
+  const unp = sum.filter(r => r.batch <= b && num(r.unpriced) > 0).reduce((s, r) => s + num(r.unpriced), 0);
+  const mv = [["Stock awal", (x, g) => upto(x, g)], ["Stock in (GR)", (x, g) => agg(x, g, ["in"])], ["Stock out", (x, g) => agg(x, g, ["out"])], ["Return", (x, g) => agg(x, g, ["return"])],
+    ["Food Cost (Out − Return)", (x, g) => fc(x, g), 1], ["Sisa stock", (x, g) => upto(x, g) + agg(x, g, ["in", "return"]) - agg(x, g, ["out"])], ["Waste (rekap)", (x, g) => agg(x, g, ["waste"]), 2]]
+    .map(([l, fn, st]) => ({ label: l, st, bb: Math.round(fn(b, "Bahan Baku")), pk: Math.round(fn(b, "Packaging")), tot: Math.round(fn(b, "")), prev: prev ? Math.round(fn(prev, "")) : null }));
+  const catOf = r => r.category || "Tanpa kategori";
+  const cq = (cat, kinds) => sum.filter(r => r.batch === b && catOf(r) === cat && kinds.includes(r.kind)).reduce((s, r) => s + num(r.amount), 0);
+  const cup = cat => sum.filter(r => r.batch < b && catOf(r) === cat).reduce((s, r) => s + (r.kind === "in" || r.kind === "return" ? 1 : r.kind === "out" ? -1 : 0) * num(r.amount), 0);
+  const cats = [...new Set(sum.map(catOf))].sort().map(ct => { const aw = cup(ct), i = cq(ct, ["in"]), o = cq(ct, ["out"]), r = cq(ct, ["return"]), w = cq(ct, ["waste"]);
+    return { cat: ct, aw: Math.round(aw), i: Math.round(i), o: Math.round(o), r: Math.round(r), fc: Math.round(o - r), sisa: Math.round(aw + i + r - o), w: Math.round(w) }; }).filter(x => x.aw || x.i || x.o || x.r || x.w);
+  return { b, prev, bi, fc, cpb, unp, mv, cats, box: box[b] ?? null, boxPrev: prev ? box[prev] ?? null : null };
+}
 function vStockCost() {
   const br = S.branch, c = stkGet("bsum|" + br, () => S.db.stockBatchSum(br)), cb = stkGet("box|" + br, () => S.db.boxBatch(br));
   if (stkLoading(c) || stkLoading(cb)) return `<section class="panel">${stkLoading(c) || stkLoading(cb)}</section>`;
   const sum = c.data, box = cb.data || {}, batches = stkBatches(sum);
-  const b = S.stk.batch && batches.includes(S.stk.batch) ? S.stk.batch : (currentBatch() || batches[batches.length - 1] || ""), bi = batches.indexOf(b), prev = bi > 0 ? batches[bi - 1] : "";
-  const agg = (batch, grp, kinds, field = "amount") => sum.filter(r => r.batch === batch && (!grp || r.grp === grp) && kinds.includes(r.kind)).reduce((s, r) => s + num(r[field]), 0);
-  const upto = (batch, grp, field = "amount") => sum.filter(r => r.batch < batch && (!grp || r.grp === grp)).reduce((s, r) => s + (r.kind === "in" || r.kind === "return" ? 1 : r.kind === "out" ? -1 : 0) * num(r[field]), 0);
-  const fc = (batch, grp) => agg(batch, grp, ["out"]) - agg(batch, grp, ["return"]);
-  const unp = batch => sum.filter(r => r.batch <= batch && num(r.unpriced) > 0).reduce((s, r) => s + num(r.unpriced), 0);
-  const cpb = batch => box[batch] ? fc(batch, "") / box[batch] : null;
+  const b = S.stk.batch && batches.includes(S.stk.batch) ? S.stk.batch : (currentBatch() || batches[batches.length - 1] || "");
+  const M = stkCostModel(sum, box, b, batches), { prev, bi, fc, cpb } = M;
   const card = (label, a, p, money = true) => { const fm = v => v == null ? "—" : money ? rp(v) : fmt(v); const df = a != null && p != null ? a - p : null;
     return `<div class="kpi"><span>${label}</span><b>${fm(a)}</b><small>${prev ? bLabel(prev) + ": " + fm(p) + (df != null ? ` · selisih <span style="color:${df > 0 ? "var(--tomato)" : "var(--leaf)"}">${df > 0 ? "+" : ""}${money ? fmt(Math.round(df)) : fmt(df)}</span>` : "") : "&nbsp;"}</small></div>`; };
-  const u = unp(b);
+  const u = M.unp;
   let h = `<section class="panel"><header><h2>Food Cost ${esc(br || "semua branch")}</h2>
       <span class="row" style="gap:6px"><label class="muted" for="stkBatch">Batch</label><select id="stkBatch">${batches.slice().reverse().map(x => `<option value="${esc(x)}" ${x === b ? "selected" : ""}>${esc(bFull(x))}</option>`).join("")}</select></span>
       <button class="btn sm" id="stkCostXls">Unduh Excel</button></header>
     <div class="body"><div class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))">
-      ${card("Total box HG", box[b] ?? null, prev ? box[prev] ?? null : null, false)}${card("Food Cost (Out − Return)", fc(b, ""), prev ? fc(prev, "") : null)}
+      ${card("Total box HG", M.box, M.boxPrev, false)}${card("Food Cost (Out − Return)", fc(b, ""), prev ? fc(prev, "") : null)}
       ${card("Cost / Box", cpb(b), prev ? cpb(prev) : null)}
       <div class="kpi ${u ? "warn" : "good"}"><span>Status harga</span><b style="font-size:18px">${u ? "⚠ " + fmt(u) + " baris tanpa harga" : "Lengkap"}</b><small>${u ? "GR bernilai Rp 0 sampai batch ini; Food Cost belum real cost." : "Semua barang masuk punya harga GR."}</small></div>
     </div></div>
     <div class="tw"><table><thead><tr><th>Movement (Rp)</th><th class="n">Bahan Baku</th><th class="n">Packaging</th><th class="n">Total</th>${prev ? `<th class="n">Total ${esc(bLabel(prev))}</th>` : ""}</tr></thead><tbody>
-      ${[["Stock awal", (x, g) => upto(x, g)], ["Stock in (GR)", (x, g) => agg(x, g, ["in"])], ["Stock out", (x, g) => agg(x, g, ["out"])], ["Return", (x, g) => agg(x, g, ["return"])],
-         ["Food Cost (Out − Return)", (x, g) => fc(x, g), 1], ["Sisa stock", (x, g) => upto(x, g) + agg(x, g, ["in", "return"]) - agg(x, g, ["out"])], ["Waste (rekap)", (x, g) => agg(x, g, ["waste"]), 2]]
-        .map(([l, fn, st]) => `<tr${st === 1 ? ' class="sec"' : ""}><td>${st === 1 ? "<b>" + l + "</b>" : st === 2 ? '<span class="muted">' + l + "</span>" : l}</td><td class="n">${fmt(Math.round(fn(b, "Bahan Baku")))}</td><td class="n">${fmt(Math.round(fn(b, "Packaging")))}</td><td class="n"><b>${fmt(Math.round(fn(b, "")))}</b></td>${prev ? `<td class="n">${fmt(Math.round(fn(prev, "")))}</td>` : ""}</tr>`).join("")}
+      ${M.mv.map(m => `<tr${m.st === 1 ? ' class="sec"' : ""}><td>${m.st === 1 ? "<b>" + m.label + "</b>" : m.st === 2 ? '<span class="muted">' + m.label + "</span>" : m.label}</td><td class="n">${fmt(m.bb)}</td><td class="n">${fmt(m.pk)}</td><td class="n"><b>${fmt(m.tot)}</b></td>${prev ? `<td class="n">${fmt(m.prev)}</td>` : ""}</tr>`).join("")}
     </tbody></table></div>`;
   // per kategori
-  const cats = [...new Set(sum.map(r => r.category || "Tanpa kategori"))].sort();
-  const cq = (cat, kinds, f, batch = b) => sum.filter(r => r.batch === batch && (r.category || "Tanpa kategori") === cat && kinds.includes(r.kind)).reduce((s, r) => s + num(r[f]), 0);
-  const cup = (cat, f) => sum.filter(r => r.batch < b && (r.category || "Tanpa kategori") === cat).reduce((s, r) => s + (r.kind === "in" || r.kind === "return" ? 1 : r.kind === "out" ? -1 : 0) * num(r[f]), 0);
   h += `<header style="border-top:1px solid var(--line)"><h2>Per kategori · ${esc(bFull(b))}</h2></header><div class="tw"><table><thead><tr><th>Kategori</th><th class="n">Stock awal (Rp)</th><th class="n">In (Rp)</th><th class="n">Out (Rp)</th><th class="n">Return (Rp)</th><th class="n">Food Cost (Rp)</th><th class="n">Sisa (Rp)</th><th class="n">Waste (Rp)</th></tr></thead><tbody>
-    ${cats.map(ct => { const aw = cup(ct, "amount"), i = cq(ct, ["in"], "amount"), o = cq(ct, ["out"], "amount"), r = cq(ct, ["return"], "amount");
-      return aw || i || o || r || cq(ct, ["waste"], "amount") ? `<tr><td>${esc(ct)}</td><td class="n">${fmt(Math.round(aw))}</td><td class="n">${fmt(Math.round(i))}</td><td class="n">${fmt(Math.round(o))}</td><td class="n">${fmt(Math.round(r))}</td><td class="n"><b>${fmt(Math.round(o - r))}</b></td><td class="n">${fmt(Math.round(aw + i + r - o))}</td><td class="n">${fmt(Math.round(cq(ct, ["waste"], "amount")))}</td></tr>` : ""; }).join("")}
+    ${M.cats.map(x => `<tr><td>${esc(x.cat)}</td><td class="n">${fmt(x.aw)}</td><td class="n">${fmt(x.i)}</td><td class="n">${fmt(x.o)}</td><td class="n">${fmt(x.r)}</td><td class="n"><b>${fmt(x.fc)}</b></td><td class="n">${fmt(x.sisa)}</td><td class="n">${fmt(x.w)}</td></tr>`).join("")}
     </tbody></table></div></section>`;
   // tren
   const last = batches.slice(Math.max(0, bi - 11), bi + 1);
@@ -400,9 +408,31 @@ document.addEventListener("click", async e => {
   }
   if (el.id === "stkItemXls" || el.id === "stkCostXls") {
     const b = ($("#stkBatch") || {}).value || S.stk.batch, c = S.stk.cache["items|" + br + "|" + b]; if (!c || !c.data) return toast("Data belum dimuat.");
-    return stkDownload("FoodCost_" + bLabel(b), [["Item", "", 30], ["Kategori", "", 14], ["Jenis", "", 12], ["Satuan", "", 10], ["Saldo Awal Qty", "num", 12], ["Saldo Awal Rp", "money", 14], ["Qty In", "num", 10], ["Rp In", "money", 14], ["Qty Out", "num", 10], ["Rp Out", "money", 14], ["Qty Return", "num", 10], ["Rp Return", "money", 14], ["Food Cost Rp", "money", 14], ["Saldo Akhir Qty", "num", 12], ["Saldo Akhir Rp", "money", 14], ["Harga Rata-rata", "money", 14], ["Qty Waste", "num", 10], ["Rp Waste", "money", 12], ["Status Harga", "", 16]],
-      c.data.map(r => { const ak = num(r.aw_q) + num(r.in_q) - num(r.out_q) + num(r.ret_q), aa = num(r.aw_a) + num(r.in_a) - num(r.out_a) + num(r.ret_a);
-        return [r.item, r.category, r.grp, r.uom, r.aw_q, Math.round(r.aw_a), r.in_q, Math.round(r.in_a), r.out_q, Math.round(r.out_a), r.ret_q, Math.round(r.ret_a), Math.round(num(r.out_a) - num(r.ret_a)), ak, Math.round(aa), r.avg == null ? "" : Math.round(r.avg), r.ws_q, Math.round(r.ws_a), num(r.unp) ? "Harga belum lengkap" : "OK"]; }));
+    const cols = [["Item", "", 30], ["Kategori", "", 14], ["Jenis", "", 12], ["Satuan", "", 10], ["Saldo Awal Qty", "num", 12], ["Saldo Awal Rp", "money", 14], ["Qty In", "num", 10], ["Rp In", "money", 14], ["Qty Out", "num", 10], ["Rp Out", "money", 14], ["Qty Return", "num", 10], ["Rp Return", "money", 14], ["Food Cost Rp", "money", 14], ["Saldo Akhir Qty", "num", 12], ["Saldo Akhir Rp", "money", 14], ["Harga Rata-rata", "money", 14], ["Qty Waste", "num", 10], ["Rp Waste", "money", 12], ["Status Harga", "", 16]];
+    const rows = c.data.map(r => { const ak = num(r.aw_q) + num(r.in_q) - num(r.out_q) + num(r.ret_q), aa = num(r.aw_a) + num(r.in_a) - num(r.out_a) + num(r.ret_a);
+        return [r.item, r.category, r.grp, r.uom, r.aw_q, Math.round(r.aw_a), r.in_q, Math.round(r.in_a), r.out_q, Math.round(r.out_a), r.ret_q, Math.round(r.ret_a), Math.round(num(r.out_a) - num(r.ret_a)), ak, Math.round(aa), r.avg == null ? "" : Math.round(r.avg), r.ws_q, Math.round(r.ws_a), num(r.unp) ? "Harga belum lengkap" : "OK"]; });
+    if (el.id === "stkItemXls") return stkDownload("FoodCost_" + bLabel(b), cols, rows);
+    const cs = S.stk.cache["bsum|" + br], cb = S.stk.cache["box|" + br]; if (!cs || !cs.data || !cb) return toast("Data belum dimuat.");
+    const M = stkCostModel(cs.data, cb.data || {}, b, stkBatches(cs.data)), pv = M.prev ? bLabel(M.prev) : "", B = v => ({ v, s: "b" }), Bm = v => ({ v, t: "money", s: "b" });
+    const rek = [
+      [B("Food Cost " + (br || "semua branch") + " · " + bFull(b))], [],
+      { head: true, cells: ["Indikator", bLabel(b), ...(pv ? [pv, "Selisih"] : [])] },
+      ["Total box HG", { v: M.box ?? "", t: "num" }, ...(pv ? [{ v: M.boxPrev ?? "", t: "num" }, { v: M.box != null && M.boxPrev != null ? M.box - M.boxPrev : "", t: "num" }] : [])],
+      ["Food Cost (Out − Return)", { v: Math.round(M.fc(b, "")), t: "money" }, ...(pv ? [{ v: Math.round(M.fc(M.prev, "")), t: "money" }, { v: Math.round(M.fc(b, "") - M.fc(M.prev, "")), t: "money" }] : [])],
+      ["Cost / Box", { v: M.cpb(b) == null ? "" : Math.round(M.cpb(b)), t: "money" }, ...(pv ? [{ v: M.cpb(M.prev) == null ? "" : Math.round(M.cpb(M.prev)), t: "money" }, { v: M.cpb(b) != null && M.cpb(M.prev) != null ? Math.round(M.cpb(b) - M.cpb(M.prev)) : "", t: "money" }] : [])],
+      ["Status harga", M.unp ? M.unp + " baris tanpa harga" : "Lengkap"], [],
+      { head: true, cells: ["Movement (Rp)", "Bahan Baku", "Packaging", "Total", ...(pv ? ["Total " + pv] : [])] },
+      ...M.mv.map(m => { const f = m.st === 1 ? Bm : v => ({ v, t: "money" }); return [m.st === 1 ? B(m.label) : m.label, f(m.bb), f(m.pk), Bm(m.tot), ...(pv ? [f(m.prev)] : [])]; }), [],
+      [B("Per kategori · " + bFull(b))],
+      { head: true, cells: ["Kategori", "Stock awal (Rp)", "In (Rp)", "Out (Rp)", "Return (Rp)", "Food Cost (Rp)", "Sisa (Rp)", "Waste (Rp)"] },
+      ...M.cats.map(x => [x.cat, ...[x.aw, x.i, x.o, x.r].map(v => ({ v, t: "money" })), Bm(x.fc), { v: x.sisa, t: "money" }, { v: x.w, t: "money" }])
+    ];
+    const tot = k => M.cats.reduce((s, x) => s + x[k], 0);
+    if (M.cats.length) rek.push([B("Total"), ...["aw", "i", "o", "r", "fc", "sisa", "w"].map(k => Bm(tot(k)))]);
+    saveXlsx(("HealthyGo_FoodCost_" + bLabel(b) + (br ? "_" + br : "")).replace(/\s+/g, "") + ".xlsx", buildXlsxBook([
+      { name: "Rekap", plain: true, cols: [["", "", 28], ["", "", 16], ["", "", 16], ["", "", 16], ["", "", 16], ["", "", 16], ["", "", 16], ["", "", 16]], rows: rek },
+      { name: "Rincian per item", cols, rows }]));
+    return toast("Food Cost " + bLabel(b) + " diunduh (Rekap + Rincian per item).");
   }
   if (el.id === "stkOpXls") {
     const c = S.stk.cache[["op", br, S.stk.opFrom, S.stk.opTo].join("|")]; if (!c || !c.data) return toast("Data belum dimuat.");

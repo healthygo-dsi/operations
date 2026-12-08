@@ -4,8 +4,8 @@
  * Dimuat SETELAH app.js, access.js, batch.js. */
 "use strict";
 
-const RP_MENUS = { single: "Regular Order", bulk: "Bulk Order", admin: "Administrator" };
-const RP_ALL = { single: { po: "PO per item (By PO)", purchase: "Purchase (By GR)", payment: "Payment", details: "Purchase Details (By GR)" }, bulk: { po: "PO per item (By PO)", purchase: "Purchase (By GR)", payment: "Payment", details: "Purchase Details (By GR)" }, admin: { users: "Users" } };
+const RP_MENUS = { single: "Regular Order", bulk: "Bulk Order", stok: "Stok", admin: "Administrator" };
+const RP_ALL = { single: { po: "PO per item (By PO)", purchase: "Purchase (By GR)", payment: "Payment", details: "Purchase Details (By GR)" }, bulk: { po: "PO per item (By PO)", purchase: "Purchase (By GR)", payment: "Payment", details: "Purchase Details (By GR)" }, stok: { movement: "Movement Stok" }, admin: { users: "Users" } };
 // status bayar purchase (GR): Paid / Dicicil / Unpaid / Reject, dan selisih invoice = nilai GR − dibayar (untuk yang lunas)
 const rpStatus = t => t.rejected ? "Reject" : isPaid(t) ? "Paid" : paidFor(t.id) > 0 ? "Dicicil" : "Unpaid";
 const rpPaid = t => round(t.paidDirect ? num(t.total) : paidFor(t.id));
@@ -50,6 +50,7 @@ function reportData() {
     const rows = list.slice().sort((a, b) => (a.username || "").localeCompare(b.username || "")).map(u => [u.username, u.name || "", roleName(u.role), branchName(u.branch), u.active === false ? "Nonaktif" : "Aktif", String(u.created_at || "").slice(0, 10), String(u.updated_at || "").slice(0, 10)]);
     return { title, cols, rows, note: "Laporan User berisi semua akun; filter tanggal tidak dipakai" };
   }
+  if (r.menu === "stok") return stokMoveData(r, title);
   const mine = t => kindOf(t) === kind && (!S.branch || t.branch === S.branch);
   const bills = S.txns.filter(t => t.type === "bill" && mine(t));
   const ot = t => t.orderType || "Bahan Baku";
@@ -88,13 +89,49 @@ function reportData() {
   return { title, cols, rows, note: `${S.branch || "Semua branch"} · ${per}` };
 }
 
+/* ---- Stok › Movement Stok: Excel 5 sheet (SO, In, Out, Return, Waste); pratinjau = sheet SO ---- */
+const SO_COLS = [["Branch", "text", 14], ["Item", "text", 30], ["Kategori", "text", 14], ["Jenis", "text", 12], ["Satuan", "text", 9], ["Saldo awal qty", "num", 12], ["Saldo awal Rp", "money", 14],
+  ["Qty in", "num", 10], ["Rp in", "money", 14], ["Qty out", "num", 10], ["Rp out", "money", 14], ["Qty return", "num", 10], ["Rp return", "money", 14], ["Qty waste", "num", 10], ["Rp waste", "money", 12],
+  ["Sisa qty", "num", 12], ["Sisa Rp", "money", 14], ["Harga rata-rata", "money", 14], ["Status", "text", 10]];
+function stokRange(r) {
+  if (r.from && r.to) return [r.from, r.to];
+  const [f, t] = monthRange(period()); return [r.from || f, r.to || (r.from && r.from > t ? r.from : t)];
+}
+const soRow = x => { const [br, item, cat, grp, uom, awq, awa, iq, ia, oq, oa, rq, ra, wq, wa] = x, sq = num(awq) + num(iq) - num(oq) + num(rq), sa = num(awa) + num(ia) - num(oa) + num(ra), R = Math.round;
+  return [br, item, cat, grp, uom, num(awq), R(awa), num(iq), R(ia), num(oq), R(oa), num(rq), R(ra), num(wq), R(wa), Math.round(sq * 1000) / 1000, R(sa), sq > 1e-6 ? R(sa / sq) : "", sq > 1e-6 ? "Ada" : sq < -1e-6 ? "Minus" : "Habis"]; };
+function stokMoveData(r, title) {
+  const [from, to] = stokRange(r), key = JSON.stringify([from, to, S.branch]);
+  let rows = [];
+  if (S.rpSo && S.rpSo.key === key) rows = S.rpSo.rows.map(soRow);
+  else if (S.rpSoLoading !== key && S.db.stockSo) { S.rpSoLoading = key; S.db.stockSo(S.branch, from, to).then(x => { S.rpSo = { key, rows: x }; }).catch(e => { S.rpSo = { key, rows: [] }; toast(e.message || String(e)); }).finally(() => { S.rpSoLoading = ""; render(); }); }
+  return { title: title + " · sheet SO", cols: SO_COLS, rows, loading: !!S.rpSoLoading, note: `${S.branch || "Semua branch"} · tanggal kejadian ${fmtDate(from)} – ${fmtDate(to)}${r.from && r.to ? "" : " (tanggal kosong = bulan berjalan)"} · Excel berisi sheet SO, In, Out, Return, Waste` };
+}
+async function downloadStokMove(btn) {
+  const r = rpState(), [from, to] = stokRange(r), br = S.branch;
+  btn.disabled = true; const lbl = btn.textContent; btn.textContent = "Menyiapkan…";
+  try {
+    const so = await S.db.stockSo(br, from, to); let mv = [], off = 0;
+    for (;;) { const part = await S.db.stockMovement(br, from, to, 5000, off); mv = mv.concat(part); if (part.length < 5000) break; off += 5000; btn.textContent = "Menyiapkan… " + fmt(mv.length); }
+    const R = Math.round, by = k => mv.filter(x => x[2] === k);
+    const inCols = [["Tanggal kedatangan", "date", 14], ["Branch", "text", 14], ["Batch", "text", 10], ["No GR", "text", 26], ["No PO", "text", 26], ["Item", "text", 30], ["Kategori", "text", 14], ["Jenis", "text", 12], ["Satuan", "text", 9], ["Qty", "num", 10], ["Harga", "money", 12], ["Total Rp", "money", 14], ["Status harga", "text", 14]];
+    const inRows = by("in").map(x => { const [gr, po] = String(x[3] || "").split(" · "); return [x[1], x[0], bFull(x[4]) || x[4], gr || "", po || "", x[6], x[7], x[8], x[9], num(x[10]), R(num(x[11])), R(num(x[12])), x[13] ? "OK" : "Tanpa harga"]; });
+    const txCols = menu => [["Tanggal", "date", 12], ...(menu ? [["Tanggal menu", "date", 12]] : []), ["Branch", "text", 14], ["Batch", "text", 10], ["Item", "text", 30], ["Kategori", "text", 14], ["Jenis", "text", 12], ["Satuan", "text", 9], ["Qty", "num", 10], ["Harga", "money", 12], ["Total Rp", "money", 14], ["Keterangan", "text", 24], ["Oleh", "text", 14]];
+    const txRows = (k, menu) => by(k).map(x => [x[1], ...(menu ? [x[5] || ""] : []), x[0], bFull(x[4]) || x[4], x[6], x[7], x[8], x[9], num(x[10]), R(num(x[11])), R(num(x[12])), x[14] || "", x[15] || ""]);
+    const fname = ("HealthyGo_MovementStok" + (br ? "_" + br : "") + "_" + from + "_sd_" + to).replace(/\s+/g, "") + ".xlsx";
+    saveXlsx(fname, buildXlsxBook([{ name: "SO", cols: SO_COLS, rows: so.map(soRow) }, { name: "In", cols: inCols, rows: inRows },
+      { name: "Out", cols: txCols(true), rows: txRows("out", true) }, { name: "Return", cols: txCols(true), rows: txRows("return", true) }, { name: "Waste", cols: txCols(false), rows: txRows("waste", false) }]));
+    toast(`Movement Stok diunduh: SO ${fmt(so.length)} · In ${fmt(inRows.length)} · Out ${fmt(by("out").length)} · Return ${fmt(by("return").length)} · Waste ${fmt(by("waste").length)} baris.`);
+  } catch (e) { toast(e.message || String(e)); }
+  btn.disabled = false; btn.textContent = lbl;
+}
+
 function renderReportPreview() {
   const el = $("#rpTbl"); if (!el) return;
   const d = reportData(), r = rpState();
   $("#rpTitle").textContent = d.title + " · " + d.rows.length.toLocaleString("id-ID") + " baris";
   $("#rpInfo").textContent = d.note + ".";
   const tin = $("#rpFrom"), tout = $("#rpTo"); if (tin) tin.disabled = tout.disabled = r.menu === "admin";
-  if (!d.rows.length) { el.innerHTML = `<div class="empty">${S.repUsersLoading ? "Memuat data user…" : d.loading ? "Memuat data PO…" : "Tidak ada data untuk pilihan ini."}</div>`; return; }
+  if (!d.rows.length) { el.innerHTML = `<div class="empty">${S.repUsersLoading ? "Memuat data user…" : d.loading ? "Memuat data…" : "Tidak ada data untuk pilihan ini."}</div>`; return; }
   const pr = pgRows("report", JSON.stringify([r, S.branch]), d.rows);
   const cell = (v, t) => t === "money" ? fmt(v) : t === "num" ? fmtQty(v) : t === "date" ? (v ? fmtDate(v) : "") : esc(v);
   el.innerHTML = `<div class="tw"><table><thead><tr>${d.cols.map(c => `<th${c[1] === "money" || c[1] === "num" ? ' class="n"' : ""}>${esc(c[0])}</th>`).join("")}</tr></thead><tbody>${pr.rows.map(row => `<tr>${row.map((v, i) => `<td${d.cols[i][1] === "money" || d.cols[i][1] === "num" ? ' class="n"' : ""}>${cell(v, d.cols[i][1])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>${pr.pager}`;
@@ -121,30 +158,48 @@ function zipStore(files) {   // files: [{name, data: Uint8Array}] -> Uint8Array 
 }
 const xesc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c])).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "");
 function colName(i) { let s = ""; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; }
-function buildXlsx(sheetName, cols, rows) {
+// sheets: [{name, cols:[[judul, tipe, lebar]], rows, plain}] ; plain = tanpa baris judul otomatis/filter (rekap bebas).
+// sel boleh objek {v, t, s:"b"|"h"} ; baris boleh {head:true, cells:[...]} (gaya judul hijau)
+function buildXlsxBook(sheets) {
   const serial = d => { const [y, m, dd] = String(d).split("-").map(Number); return (Date.UTC(y, m - 1, dd) - Date.UTC(1899, 11, 30)) / 864e5; };
-  const ST = { head: 1, date: 2, money: 3, num: 4 };
+  const ST = { head: 1, date: 2, money: 3, num: 4, b: 5, bmoney: 6, bnum: 7 };
   const cellXml = (v, t, ref) => {
+    let s = "";
+    if (v && typeof v === "object") { s = v.s || ""; t = v.t !== undefined ? v.t : t; v = v.v; }
     if (v === "" || v === null || v === undefined) return "";
+    if (s === "h") return `<c r="${ref}" s="${ST.head}" t="inlineStr"><is><t xml:space="preserve">${xesc(v)}</t></is></c>`;
     if (t === "date" && /^\d{4}-\d{2}-\d{2}/.test(v)) return `<c r="${ref}" s="${ST.date}"><v>${serial(String(v).slice(0, 10))}</v></c>`;
-    if ((t === "money" || t === "num") && isFinite(+v)) return `<c r="${ref}" s="${ST[t]}"><v>${+v}</v></c>`;
-    return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${xesc(v)}</t></is></c>`;
+    if ((t === "money" || t === "num") && v !== "" && isFinite(+v)) return `<c r="${ref}" s="${ST[(s === "b" ? "b" : "") + t]}"><v>${+v}</v></c>`;
+    return `<c r="${ref}"${s === "b" ? ` s="${ST.b}"` : ""} t="inlineStr"><is><t xml:space="preserve">${xesc(v)}</t></is></c>`;
   };
-  const head = `<row r="1">${cols.map((c, i) => `<c r="${colName(i)}1" s="${ST.head}" t="inlineStr"><is><t>${xesc(c[0])}</t></is></c>`).join("")}</row>`;
-  const body = rows.map((row, ri) => `<row r="${ri + 2}">${row.map((v, ci) => cellXml(v, cols[ci][1], colName(ci) + (ri + 2))).join("")}</row>`).join("");
-  const last = colName(cols.length - 1) + (rows.length + 1);
-  const sheet = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${cols.map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c[2] || 14}" customWidth="1"/>`).join("")}</cols><sheetData>${head}${body}</sheetData><autoFilter ref="A1:${last}"/></worksheet>`;
-  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1F7A4F"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
-  const name = xesc(sheetName.replace(/[\\/?*[\]:]/g, " ").slice(0, 31));
-  const enc = new TextEncoder(), F = (n, s) => ({ name: n, data: enc.encode(s) });
+  const used = new Set(), safe = n => { let x = String(n).replace(/[\\/?*[\]:]/g, " ").slice(0, 31) || "Sheet", i = 2; while (used.has(x.toLowerCase())) x = x.slice(0, 28) + " " + i++; used.add(x.toLowerCase()); return x; };
+  const enc = new TextEncoder(), F = (n, s) => ({ name: n, data: enc.encode(s) }), files = [], defs = [];
+  sheets.forEach((sh, si) => {
+    const cols = sh.cols, off = sh.plain ? 1 : 2, name = safe(sh.name);
+    const head = sh.plain ? "" : `<row r="1">${cols.map((c, i) => `<c r="${colName(i)}1" s="${ST.head}" t="inlineStr"><is><t>${xesc(c[0])}</t></is></c>`).join("")}</row>`;
+    const body = sh.rows.map((row, ri) => { const r = ri + off, isH = row && row.head, cells = isH ? row.cells : row;
+      return `<row r="${r}">${cells.map((v, ci) => cellXml(isH ? { v, s: "h" } : v, (cols[ci] || [])[1], colName(ci) + r)).join("")}</row>`; }).join("");
+    const last = colName(Math.max(0, cols.length - 1)) + (sh.rows.length + 1);
+    const view = sh.plain ? `<sheetViews><sheetView workbookViewId="0"${si === 0 ? ' tabSelected="1"' : ""}/></sheetViews>` : `<sheetViews><sheetView workbookViewId="0"${si === 0 ? ' tabSelected="1"' : ""}><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>`;
+    files.push(F(`xl/worksheets/sheet${si + 1}.xml`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${view}<cols>${cols.map((c, i) => `<col min="${i + 1}" max="${i + 1}" width="${c[2] || 14}" customWidth="1"/>`).join("")}</cols><sheetData>${head}${body}</sheetData>${sh.plain || !sh.rows.length ? "" : `<autoFilter ref="A1:${last}"/>`}</worksheet>`));
+    if (!sh.plain && sh.rows.length) defs.push(`<definedName name="_xlnm._FilterDatabase" localSheetId="${si}" hidden="1">'${xesc(name)}'!$A$1:$${last.replace(/(\d+)$/, "$$$1")}</definedName>`);
+    sh._n = name;
+  });
+  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/></numFmts><fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF1F7A4F"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="8"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="3" fontId="2" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
   return zipStore([
-    F("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`),
+    F("[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("")}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>`),
     F("_rels/.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`),
-    F("xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${name}" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'${name}'!$A$1:$${last.replace(/(\d+)$/, "$$$1")}</definedName></definedNames></workbook>`),
-    F("xl/_rels/workbook.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`),
-    F("xl/worksheets/sheet1.xml", sheet),
+    F("xl/workbook.xml", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets.map((sh, i) => `<sheet name="${xesc(sh._n)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets>${defs.length ? `<definedNames>${defs.join("")}</definedNames>` : ""}</workbook>`),
+    F("xl/_rels/workbook.xml.rels", `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`),
+    ...files,
     F("xl/styles.xml", styles)
   ]);
+}
+const buildXlsx = (sheetName, cols, rows) => buildXlsxBook([{ name: sheetName, cols, rows }]);
+function saveXlsx(fname, bytes) {
+  const blob = new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = fname; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
 }
 function downloadReport(btn) {
   const d = reportData(), r = rpState();
@@ -166,8 +221,8 @@ document.addEventListener("change", e => {
 });
 document.addEventListener("click", e => {
   const el = e.target.closest && e.target.closest("#rpDownload,#rpClear"); if (!el) return;
-  if (el.id === "rpDownload") return downloadReport(el);
+  if (el.id === "rpDownload") return rpState().menu === "stok" ? downloadStokMove(el) : downloadReport(el);
   const r = rpState(); r.from = r.to = ""; render();
 });
 // data PO per item diambil ulang setiap membuka menu Laporan
-window.addEventListener("hashchange", () => { if (location.hash === "#report") S.rpPo = null; });
+window.addEventListener("hashchange", () => { if (location.hash === "#report") S.rpPo = S.rpSo = null; });

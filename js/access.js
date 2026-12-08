@@ -35,6 +35,7 @@ const MENUS = [
 const REPORT_KEYS = [
   ["single.po", "Regular Order", "PO per item (By PO)"], ["single.purchase", "Regular Order", "Purchase (By GR)"], ["single.payment", "Regular Order", "Payment"], ["single.details", "Regular Order", "Purchase Details (By GR)"],
   ["bulk.po", "Bulk Order", "PO per item (By PO)"], ["bulk.purchase", "Bulk Order", "Purchase (By GR)"], ["bulk.payment", "Bulk Order", "Payment"], ["bulk.details", "Bulk Order", "Purchase Details (By GR)"],
+  ["stok.movement", "Stok", "Movement Stok"],
   ["admin.users", "Administrator", "Users"]
 ];
 const myReports = () => !S.me ? [] : isAdmin() ? REPORT_KEYS.map(k => k[0]) : ((S.roles[S.me.role] || {}).reports || []);
