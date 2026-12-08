@@ -169,33 +169,41 @@ function mapZoom(f, cx, cy) {   // f < 1 = perbesar; cx, cy = titik tetap (koord
 function mapClamp(v) { v.x = Math.min(Math.max(v.x, 0), MAP.W - v.w); v.y = Math.min(Math.max(v.y, 0), MAP.H - v.h); return v; }
 function mapPt(svg, e) { const r = svg.getBoundingClientRect(), v = mapView(), s = Math.max(v.w / r.width, v.h / r.height), ox = (r.width * s - v.w) / 2, oy = (r.height * s - v.h) / 2;
   return [v.x + (e.clientX - r.left) * s - ox, v.y + (e.clientY - r.top) * s - oy, s]; }
-function homeMap(C0, branchSel) {
-  const shown = Object.keys(BRANCH_LOC).filter(k => !branchSel || k === branchSel), maxBox = Math.max(...shown.map(k => (C0.by(k) || {}).box || 0), 1);
-  const pins = shown.map(k => { const [lo, la, dx, dy, end] = BRANCH_LOC[k], d = C0.by(k), x = mx(lo).toFixed(1), y = my(la).toFixed(1), st = d ? d.status : "";
-    const r = d && d.box ? 7 + 11 * Math.sqrt(d.box / maxBox) : 6;
-    const tip = d ? `${k} · ${ST_LBL[st]}\nTotal box ${fmt(d.box)} · Food cost/box ${rpBox(d.fcBox)} · Target ${d.target ? rp(Math.round(d.target)) : "belum diisi"}\n%Food cost ${pctS(d.pFc)} · Actual cost/box ${rpBox(d.actBox)} · %Cost ${pctS(d.pCost)} · Waste/box ${rpBox(d.wsBox)}` : k + " · belum ada data";
-    return `<g class="hd-pin" data-hbranch="${esc(k)}" tabindex="0" aria-label="${esc(tip)}"><circle cx="${x}" cy="${y}" r="${r.toFixed(1)}" data-r="${r.toFixed(1)}" fill="${ST_COL[st]}" fill-opacity=".9" stroke="#fff" stroke-width="2"/><title>${esc(tip)}</title></g>`
+// titik branch: list [{k, r, color, tip, sub, subRed}]
+function mapPinsHtml(list) {
+  return list.map(({ k, r, color, tip, sub, subRed }) => { const [lo, la, dx, dy, end] = BRANCH_LOC[k], x = mx(lo).toFixed(1), y = my(la).toFixed(1);
+    return `<g class="hd-pin" data-hbranch="${esc(k)}" tabindex="0" aria-label="${esc(tip)}"><circle cx="${x}" cy="${y}" r="${r.toFixed(1)}" data-r="${r.toFixed(1)}" fill="${color}" fill-opacity=".9" stroke="#fff" stroke-width="2"/><title>${esc(tip)}</title></g>`
       + `<text class="hd-lbl" data-x="${x}" data-y="${y}" data-dx="${dx || 10}" data-dy="${dy || 5}" font-weight="600" fill="#29402f" paint-order="stroke" stroke="#e7f0f4" pointer-events="none" ${end ? 'text-anchor="end"' : ""}>${esc(k)}</text>`
-      + (d && d.fcBox != null ? `<text class="hd-sub" data-x="${x}" data-y="${y}" data-dx="${dx || 10}" data-dy="${dy || 5}" fill="${st === "over" ? "#b3261e" : "#4a5c50"}" paint-order="stroke" stroke="#e7f0f4" pointer-events="none" ${end ? 'text-anchor="end"' : ""}>${rp(Math.round(d.fcBox))}/box</text>` : ""); }).join("");
+      + (sub ? `<text class="hd-sub" data-x="${x}" data-y="${y}" data-dx="${dx || 10}" data-dy="${dy || 5}" fill="${subRed ? "#b3261e" : "#4a5c50"}" paint-order="stroke" stroke="#e7f0f4" pointer-events="none" ${end ? 'text-anchor="end"' : ""}>${esc(sub)}</text>` : ""); }).join("");
+}
+function mapFrame(pins, legend, aria) {
   const v = mapView(), fs = document.fullscreenElement && document.fullscreenElement.id === "hdMapFs";
-  return `<div class="hd-mapwrap" id="hdMapFs"><svg id="hdMap" viewBox="${v.x} ${v.y} ${v.w} ${v.h}" class="hd-map" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Peta status budget per branch">
+  return `<div class="hd-mapwrap" id="hdMapFs"><svg id="hdMap" viewBox="${v.x} ${v.y} ${v.w} ${v.h}" class="hd-map" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${esc(aria)}">
       <rect x="-2000" y="-2000" width="${MAP.W + 4000}" height="${MAP.H + 4000}" fill="#e7f0f4"/>
       <path class="hd-land" d="${HG_MAP.NB}" fill="#eef1ec" stroke="#c9d3cc" stroke-linejoin="round"/>
       <path class="hd-land" d="${HG_MAP.ID}" fill="#d5e6d7" stroke="#97b59d" stroke-linejoin="round"/>${pins}</svg>
     <div class="hd-mapctl"><button type="button" class="hd-mbtn" data-hmap="in" title="Perbesar" aria-label="Perbesar peta">+</button><button type="button" class="hd-mbtn" data-hmap="out" title="Perkecil" aria-label="Perkecil peta">−</button><button type="button" class="hd-mbtn" data-hmap="reset" title="Lihat seluruh Indonesia" aria-label="Lihat seluruh Indonesia">⤢</button></div>
-    <div class="hd-maplg"><span><i style="background:${ST_COL.over}"></i>Over Budget</span><span><i style="background:${ST_COL.ok}"></i>On Budget</span><span><i style="background:${ST_COL[""]}"></i>Belum lengkap</span></div>
-    <button type="button" class="hd-mbtn hd-fsbtn" data-hmap="fs" title="${fs ? "Keluar layar penuh" : "Layar penuh"}" aria-label="${fs ? "Keluar layar penuh" : "Peta layar penuh"}">${fs
-      ? '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>'
-      : '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>'}</button>
+    <div class="hd-maplg">${legend.map(([c, l]) => `<span><i style="background:${c}"></i>${esc(l)}</span>`).join("")}</div>
+    <button type="button" class="hd-mbtn hd-fsbtn" data-hmap="fs" title="${fs ? "Keluar layar penuh" : "Layar penuh"}" aria-label="${fs ? "Keluar layar penuh" : "Peta layar penuh"}">${fs ? FS_OUT : FS_IN}</button>
     <div class="hd-tip" id="hdTip" hidden></div></div>`;
 }
+const FS_IN = '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>';
+const FS_OUT = '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>';
+function homeMap(C0, branchSel) {
+  const shown = Object.keys(BRANCH_LOC).filter(k => !branchSel || k === branchSel), maxBox = Math.max(...shown.map(k => (C0.by(k) || {}).box || 0), 1);
+  const pins = mapPinsHtml(shown.map(k => { const d = C0.by(k), st = d ? d.status : "";
+    return { k, r: d && d.box ? 7 + 11 * Math.sqrt(d.box / maxBox) : 6, color: ST_COL[st],
+      tip: d ? `${k} · ${ST_LBL[st]}\nTotal box ${fmt(d.box)} · Food cost/box ${rpBox(d.fcBox)} · Target ${d.target ? rp(Math.round(d.target)) : "belum diisi"}\n%Food cost ${pctS(d.pFc)} · Actual cost/box ${rpBox(d.actBox)} · %Cost ${pctS(d.pCost)} · Waste/box ${rpBox(d.wsBox)}` : k + " · belum ada data",
+      sub: d && d.fcBox != null ? rp(Math.round(d.fcBox)) + "/box" : "", subRed: st === "over" }; }));
+  return mapFrame(pins, [[ST_COL.over, "Over Budget"], [ST_COL.ok, "On Budget"], [ST_COL[""], "Belum lengkap"]], "Peta status budget per branch");
+}
 
-vHome = function () {
+function vHomeCost() {
   const P = homePeriod(), today = new Date().toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" }), cur = currentBatch();
   const allB = [...new Set([...P.batches, ...P.prev])], data = homeCostData(allB), hb = homeBranch();
   const opt = (v, l, c) => `<option value="${esc(v)}" ${v === c ? "selected" : ""}>${esc(l)}</option>`;
   const months = [...new Set(BATCHES.map(b => ((batchPeriod(b) || {}).start || "").slice(0, 7)).filter(m => m && m <= todayStr().slice(0, 7)))].sort().reverse();
-  let h = `<section class="hd-top"><div><b>${esc(today)}</b><span class="muted"> · Batch berjalan </span><b>${esc(cur ? bFull(cur) : "—")}</b></div>
+  let h = `<section class="hd-top">${homeTabs()}<div><b>${esc(today)}</b><span class="muted"> · Batch berjalan </span><b>${esc(cur ? bFull(cur) : "—")}</b></div>
       <span style="flex:1"></span>
       <span class="row" style="gap:6px"><label for="hPer" class="muted">Periode</label><select id="hPer">${opt("batch", "Per batch", P.per)}${opt("month", "Per bulan", P.per)}</select>
         ${P.per === "month" ? `<select id="hMonth" aria-label="Bulan">${months.map(m => opt(m, monthLabel(m), S.hMonth || todayStr().slice(0, 7))).join("")}</select>` : batchPicker("hBatch", P.b, { list: BATCHES.filter(k => ((batchPeriod(k) || {}).start || "") <= todayStr()) })}</span>
@@ -236,42 +244,74 @@ vHome = function () {
         <p class="hint" style="padding:0 16px 12px">Food cost/box = (Out − Return) ÷ box HG. Actual cost/box = (direct + indirect cost PO Regular) ÷ box, sama dengan Cost Recap. %Food cost dan %Cost dibagi avg price; target dan avg price dari Cost Recap (batch yang belum diisi memakai isian terakhir branch itu).${P.per === "month" ? " Per bulan = gabungan batch yang mulai di bulan itu (" + P.batches.map(bLabel).join(", ") + "); target dan avg price ditimbang jumlah box." : ""}${data.err ? " ⚠ " + esc(data.err) : ""}</p></section>
     </div>`;
   }
-  return h + homePoSection();
-};
+  return h;
+}
 
-// bagian PO (nilai & status) di bawah dashboard biaya
-function homePoSection() {
-  const [f, t] = monthRange(period()), mFrom = f < "2026-11-01" ? "2026-11-01" : f, mTo = t;
-  const mon = homeMoney(mFrom, mTo), M = (mon && mon.tot) || {}, tot = num(M.total), dibayar = num(M.paid), belum = num(M.unpaid);
-  homeLoadStatus(mFrom, mTo);
+function vHomePo() {
+  const scope = S.hScope || "period"; const [f, t] = monthRange(period());
+  const inScope = x => scope === "all" || (x.date >= f && x.date <= t);
+  const allBills = S.txns.filter(x => x.type === "bill" && (!homeBranch() || x.branch === homeBranch()));
+  const bills = allBills.filter(inScope);
+  const sum = (l, fn) => l.reduce((s, x) => s + fn(x), 0);
+  const paid = x => round(num(x.total) - outstanding(x));
+  // nilai PO (semua PO approved sejak 1 Nov): Total = Paid + Unpaid + Reject + Selisih Invoice
+  const mFrom = scope === "all" ? "2026-11-01" : (f < "2026-11-01" ? "2026-11-01" : f), mTo = scope === "all" ? null : t;
+  const mon = homeMoney(mFrom, mTo), M = (mon && mon.tot) || {};
+  const tot = num(M.total), dibayar = num(M.paid), belum = num(M.unpaid);
+  const grs = bills.filter(x => x.whGr), grN = new Set(grs.map(x => x.whGr)).size, grArr = new Set(grs.filter(x => x.arrival).map(x => x.whGr)).size;
+  const scopeLbl = scope === "all" ? "semua periode" : monthLabel(period());
+  homeLoadStatus(scope === "all" ? "2026-11-01" : (f < "2026-11-01" ? "2026-11-01" : f), scope === "all" ? null : t);
   const st = S.hst.data || {}, stTotal = WH_STATUSES.reduce((s, k) => s + (st[k] || 0), 0);
-  const br = new Map(); ((mon && mon.branch) || []).forEach(x => { const k = x.label || "Tanpa branch"; br.set(k, { label: k, a: num(x.single), b: num(x.bulk) }); });
+
+  // per branch
+  const br = new Map(); ((mon && mon.branch) || []).forEach(x => { const k = x.label || "Tanpa branch"; br.set(k, { label: k, a: num(x.single), b: num(x.bulk), n: 0, sisa: num(x.unpaid), paid: num(x.paid), rej: num(x.reject) }); });
   const brRows = [...br.values()].sort((p, q) => (q.a + q.b) - (p.a + p.b));
+  // per batch: 12 batch terakhir yang punya data
   const bt = new Map(); ((mon && mon.batch) || []).forEach(x => bt.set(x.batch, { reg: num(x.single), bulk: num(x.bulk), beli: num(x.total), bayar: num(x.paid) }));
   const bKeys = [...bt.keys()].sort().slice(-12), bLbl = bKeys.map(k => bLabel(k));
-  const grs = S.txns.filter(x => x.type === "bill" && x.whGr && (!homeBranch() || x.branch === homeBranch()) && x.date >= f && x.date <= t), grN = new Set(grs.map(x => x.whGr)).size, grArr = new Set(grs.filter(x => x.arrival).map(x => x.whGr)).size;
+  const cur = currentBatch(), today = new Date().toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+
+  // peta
+  const maxB = Math.max(...brRows.map(r => r.a + r.b), 1);
+  const pins = mapPinsHtml(Object.keys(BRANCH_LOC).filter(k => !homeBranch() || k === homeBranch()).map(k => { const d = br.get(k) || { a: 0, b: 0, sisa: 0 }, v = d.a + d.b;
+    return { k, r: v ? 7 + 13 * Math.sqrt(v / maxB) : 5, color: v ? (d.sisa ? "#e8a33d" : "#1d7448") : "#b9c6bd", sub: v ? hdRp(v) : "",
+      tip: `${k} · Nilai PO ${rp(v)} (Regular ${rp(d.a)} · Bulk ${rp(d.b)})\nDibayar ${rp(d.paid || 0)} · Belum dibayar ${rp(d.sisa)} · Reject ${rp(d.rej || 0)}` }; }));
+  const map = mapFrame(pins, [["#1d7448", "Lunas"], ["#e8a33d", "Ada belum dibayar"], ["#b9c6bd", "Belum ada PO"]], "Peta nilai PO per branch");
+  const unknown = brRows.filter(r => !BRANCH_LOC[r.label] && r.label !== "Tanpa branch");
+  const opt = (v, l, c) => `<option value="${esc(v)}" ${v === c ? "selected" : ""}>${esc(l)}</option>`;
   S.hmCtx = { from: mFrom, to: mTo, branch: homeBranch(), kind: "" };
   const ki = (label, val, sub, b) => `<div class="hd-ki${b ? " click" : ""}"${b ? ` role="button" tabindex="0" title="Klik untuk rincian per PO" data-pmb="${b}" data-pmctx="home"` : ""}><span>${label}</span><b>${val}</b><small>${sub}</small></div>`;
-  return `<h3 class="hc-sec">Pembelian · By PO · ${esc(monthLabel(period()))}</h3>
+  return `<section class="hd-top">${homeTabs()}<div><b>${esc(today)}</b><span class="muted"> · Batch berjalan </span><b>${esc(cur ? bFull(cur) : "—")}</b></div>
+      <span style="flex:1"></span>
+      <span class="row" style="gap:6px"><label for="hBranch" class="muted">Branch</label><select id="hBranch">${branchOptsHtml(homeBranch(), "Semua branch")}</select></span>
+      <span class="row" style="gap:6px"><label for="hScope" class="muted">Cakupan</label><select id="hScope">${opt("period", "Periode " + monthLabel(period()), scope)}${opt("all", "Semua periode", scope)}</select></span>
+      <button class="btn" id="hTv" title="Seluruh dashboard layar penuh untuk TV">${document.body.classList.contains("tv") ? "Keluar layar penuh" : "Mode TV"}</button></section>
   <div class="hd-grid">
     <div class="hd-col">
-      <section class="panel hd-card"><header><h2>Indikator PO</h2><span class="hint">tanggal PO</span></header>
+      <section class="panel hd-card"><header><h2>Indikator utama · By PO</h2><span class="hint">${esc(scopeLbl)} · tanggal PO</span></header>
         ${!mon ? '<div class="empty">Memuat nilai PO…</div>' : ki("Total nilai PO", rp(tot), fmt(M.po || 0) + " PO · " + fmt(M.items || 0) + " item", "total") + ki("Paid", rp(dibayar), tot ? Math.round(dibayar / tot * 100) + "% dari total" : "—", "paid")
           + ki("Unpaid", rp(belum), "belum dibayar & belum di-reject", "unpaid") + ki("Reject", rp(M.reject || 0), "item ditolak / batal / qty kurang", "reject") + ki("Selisih invoice", rp(M.selisih || 0), "nilai PO item lunas − nominal dibayar", "selisih")}</section>
-    </div>
-    <div class="hd-col">
-      <section class="panel hd-card"><header><h2>Status PO Warehouse</h2><span class="hint">${S.hst.loading && !S.hst.data ? "Memuat…" : stTotal.toLocaleString("id-ID") + " PO"}</span></header>
-        <div class="hd-rings" style="grid-template-columns:repeat(3,1fr)">${ring(st["Open"] || 0, stTotal, "Open", "#8a9a90")}${ring(st["In Progress"] || 0, stTotal, "In Progress", "#e8a33d")}${ring(st["Closed"] || 0, stTotal, "Closed", "#1d7448")}</div></section>
       <section class="panel hd-card"><header><h2>Nilai PO per branch</h2></header>
         <div class="hd-legend" style="padding:0 16px"><span><i style="background:${C.reg}"></i>Regular</span><span><i style="background:${C.bulk}"></i>Bulk</span></div>${hbars(brRows)}</section>
+    </div>
+    <div class="hd-col">
+      <section class="panel hd-card"><header><h2>Peta branch</h2><span class="hint">Ukuran titik = nilai PO · scroll/tombol +− untuk zoom · arahkan kursor ke titik</span></header>
+        ${map}
+        ${unknown.length ? `<p class="hint" style="padding:0 16px">Belum ada lokasi di peta: ${unknown.map(r => esc(r.label)).join(", ")}</p>` : ""}</section>
+      <section class="panel hd-card"><header><h2>Status PO Warehouse</h2><span class="hint">${S.hst.loading && !S.hst.data ? "Memuat…" : stTotal.toLocaleString("id-ID") + " PO sejak 1 Nov" + (scope === "all" ? "" : " · " + esc(monthLabel(period())))}</span></header>
+        <div class="hd-rings" style="grid-template-columns:repeat(3,1fr)">${ring(st["Open"] || 0, stTotal, "Open", "#8a9a90")}${ring(st["In Progress"] || 0, stTotal, "In Progress", "#e8a33d")}${ring(st["Closed"] || 0, stTotal, "Closed", "#1d7448")}</div></section>
     </div>
     <div class="hd-col">
       <section class="panel hd-card"><header><h2>Kesehatan proses</h2></header>
         <div class="hd-gauges">${gauge(grN ? grArr / grN * 100 : 0, "Tgl kedatangan terisi", grArr + " dari " + grN + " GR")}${gauge(tot - num(M.reject) > 0 ? (dibayar + num(M.selisih)) / (tot - num(M.reject)) * 100 : 0, "PO terselesaikan", "lunas dari nilai PO (tanpa reject)")}</div></section>
       <section class="panel hd-card"><header><h2>Nilai PO vs dibayar</h2><span class="hint">per batch</span></header>${bKeys.length ? barLine(bLbl, bKeys.map(k => bt.get(k).beli), bKeys.map(k => bt.get(k).bayar), "Nilai PO", "Dibayar") : '<div class="empty">Belum ada data.</div>'}</section>
+      <section class="panel hd-card"><header><h2>Regular vs Bulk</h2><span class="hint">per batch</span></header>${bKeys.length ? area2(bLbl, bKeys.map(k => bt.get(k).reg), bKeys.map(k => bt.get(k).bulk), "Regular", "Bulk") : '<div class="empty">Belum ada data.</div>'}</section>
     </div>
   </div>`;
 }
+
+const homeTabs = () => `<div class="hd-tabs" role="tablist"><button type="button" role="tab" class="${(S.hTab || "cost") === "cost" ? "on" : ""}" aria-selected="${(S.hTab || "cost") === "cost"}" data-htab="cost">Cost Recap</button><button type="button" role="tab" class="${S.hTab === "po" ? "on" : ""}" aria-selected="${S.hTab === "po"}" data-htab="po">Dashboard</button></div>`;
+vHome = function () { return S.hTab === "po" ? vHomePo() : vHomeCost(); };
 
 BATCH_HOOKS.hBatch = y => { const l = BATCHES.filter(k => bYearOf(k) === +y && (batchPeriod(k) || {}).start <= todayStr()); S.hBatch = l.slice(-1)[0] || S.hBatch; };
 // render ulang dilewati selama peta layar penuh (agar layar penuh tidak tertutup); diulang saat keluar
@@ -309,6 +349,8 @@ document.addEventListener("pointermove", e => {
 });
 document.addEventListener("pointerup", () => { const d = S.hDrag; if (!d) return; setTimeout(() => { S.hDrag = null; }, 0); const svg = document.getElementById("hdMap"); if (svg) svg.style.cursor = ""; if (d.moved) S.hDragMoved = Date.now(); });
 document.addEventListener("click", e => {
+  const tb = e.target.closest && e.target.closest("[data-htab]");
+  if (tb) { S.hTab = tb.dataset.htab; return render(); }
   const mb = e.target.closest && e.target.closest("[data-hmap]");
   if (mb) {
     const a = mb.dataset.hmap;
@@ -341,7 +383,7 @@ document.addEventListener("fullscreenchange", () => {
   if (S.view !== "home") return;
   const fsMap = document.fullscreenElement && document.fullscreenElement.id === "hdMapFs";
   const b = document.querySelector('[data-hmap="fs"]');
-  if (b) { b.title = fsMap ? "Keluar layar penuh" : "Layar penuh"; b.innerHTML = fsMap ? '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>' : '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>'; }
+  if (b) { b.title = fsMap ? "Keluar layar penuh" : "Layar penuh"; b.innerHTML = fsMap ? FS_OUT : FS_IN; }
   if (!fsMap && S.hPending) { S.hPending = false; render(); }
   requestAnimationFrame(() => mapApply()); setTimeout(() => mapApply(), 250);
 });
