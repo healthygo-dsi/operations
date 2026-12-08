@@ -140,7 +140,7 @@ vHome = function () {
       <button class="btn" id="hTv" title="Layar penuh untuk TV">${document.body.classList.contains("tv") ? "Keluar layar penuh" : "Layar penuh"}</button></section>
   <div class="hd-grid">
     <div class="hd-col">
-      <section class="panel hd-card"><header><h2>Indikator utama</h2><span class="hint">${esc(scopeLbl)}</span></header>
+      <section class="panel hd-card"><header><h2>Indikator utama · By PO</h2><span class="hint">${esc(scopeLbl)} · tanggal PO</span></header>
         ${!mon ? '<div class="empty">Memuat nilai PO…</div>' : ki("Total nilai PO", rp(tot), fmt(M.po || 0) + " PO · " + fmt(M.items || 0) + " item", "total") + ki("Paid", rp(dibayar), tot ? Math.round(dibayar / tot * 100) + "% dari total" : "—", "paid")
           + ki("Unpaid", rp(belum), "belum dibayar & belum di-reject", "unpaid") + ki("Reject", rp(M.reject || 0), "item ditolak / batal / qty kurang", "reject") + ki("Selisih invoice", rp(M.selisih || 0), "nilai PO item lunas − nominal dibayar", "selisih")}</section>
       <section class="panel hd-card"><header><h2>Nilai PO per branch</h2></header>

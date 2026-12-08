@@ -33,8 +33,8 @@ const MENUS = [
 ];
 // akses laporan per menu & sub menu (Administrator › Laporan)
 const REPORT_KEYS = [
-  ["single.purchase", "Regular Order", "Purchase"], ["single.payment", "Regular Order", "Payment"], ["single.details", "Regular Order", "Purchase Details"],
-  ["bulk.purchase", "Bulk Order", "Purchase"], ["bulk.payment", "Bulk Order", "Payment"], ["bulk.details", "Bulk Order", "Purchase Details"],
+  ["single.po", "Regular Order", "PO per item (By PO)"], ["single.purchase", "Regular Order", "Purchase (By GR)"], ["single.payment", "Regular Order", "Payment"], ["single.details", "Regular Order", "Purchase Details (By GR)"],
+  ["bulk.po", "Bulk Order", "PO per item (By PO)"], ["bulk.purchase", "Bulk Order", "Purchase (By GR)"], ["bulk.payment", "Bulk Order", "Payment"], ["bulk.details", "Bulk Order", "Purchase Details (By GR)"],
   ["admin.users", "Administrator", "Users"]
 ];
 const myReports = () => !S.me ? [] : isAdmin() ? REPORT_KEYS.map(k => k[0]) : ((S.roles[S.me.role] || {}).reports || []);

@@ -323,6 +323,7 @@
     async poItemAct(noPo, item, action, note) { return q(sb.rpc("hg_po_item_act", { p_no_po: noPo, p_item: item, p_action: action, p_note: note || "" })); },
     async poMoney(from, to, branch, kind, batch) { return (await q(sb.rpc("hg_po_money", { p_from: from || null, p_to: to || null, p_branch: branch || "", p_kind: kind || "", p_batch: batch || "" }))) || { tot: {}, branch: [], batch: [] }; },
     async poMoneyList(o) { return (await q(sb.rpc("hg_po_money_list", { p_bucket: o.bucket, p_from: o.from || null, p_to: o.to || null, p_branch: o.branch || "", p_kind: o.kind || "", p_q: o.q || "", p_limit: o.limit || 50, p_offset: o.offset || 0, p_batch: o.batch || "" }))) || { total: 0, rows: [] }; },
+    async poItemReport(from, to, branch, kind) { return (await q(sb.rpc("hg_po_item_report", { p_from: from || null, p_to: to || null, p_branch: branch || "", p_kind: kind || "" }))) || []; },
     async poClose(noPo, close, note) { return q(sb.rpc("hg_po_close", { p_no_po: noPo, p_close: !!close, p_note: note || "" })); },
     async payDecide(rows) { return q(sb.rpc("hg_pay_decide", { p_rows: rows })); },
     async setArrival(items, payType) { return q(sb.rpc("hg_set_arrival", { p_items: items, p_pay_type: payType || "Full Payment" })); },
