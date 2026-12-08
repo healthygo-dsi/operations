@@ -315,6 +315,7 @@
     async stockBatchSum(branch) { return (await q(sb.rpc("hg_stock_batch_sum", { p_branch: branch || "" }))) || []; },
     async boxBatch(branch) { return (await q(sb.rpc("hg_box_batch", { p_branch: branch || "", p_bisnis: "HG" }))) || {}; },
     async stockItems(branch, batch) { return (await q(sb.rpc("hg_stock_items", { p_branch: branch || "", p_batch: batch }))) || []; },
+    async homeCost(batches) { return (await q(sb.rpc("hg_home_cost", { p_batches: batches }))) || { stk: [], box: [] }; },
     async stockSo(branch, from, to) { return (await q(sb.rpc("hg_stock_so", { p_branch: branch || "", p_from: from, p_to: to }))) || []; },
     async stockMovement(branch, from, to, limit, offset) { return (await q(sb.rpc("hg_stock_movement", { p_branch: branch || "", p_from: from, p_to: to, p_limit: limit || 5000, p_offset: offset || 0 }))) || []; },
     async stockOpname(branch, from, to) { return (await q(sb.rpc("hg_stock_opname", { p_branch: branch || "", p_from: from, p_to: to }))) || []; },
