@@ -18,22 +18,22 @@ const BRANCH_LOC = {
 /* ---- grafik SVG kecil ---- */
 const C = { reg: "#1d7448", bulk: "#e8a33d", pay: "#2f6fb0", grid: "#dce5de", muted: "#6b7d72" };
 const hdRp = v => { v = +v || 0; const a = Math.abs(v); return a >= 1e9 ? (v / 1e9).toLocaleString("id-ID", { maximumFractionDigits: 1 }) + " M" : a >= 1e6 ? (v / 1e6).toLocaleString("id-ID", { maximumFractionDigits: 1 }) + " jt" : a >= 1e3 ? Math.round(v / 1e3).toLocaleString("id-ID") + " rb" : fmt(v); };
-function gauge(pct, label, sub) {
+function gauge(pct, label, sub, color) {
   pct = Math.max(0, Math.min(100, pct || 0)); const a = Math.PI * (1 - pct / 100), r = 52, cx = 70, cy = 66;
   const x = cx + r * Math.cos(a), y = cy - r * Math.sin(a);
   return `<div class="hd-gauge"><svg viewBox="0 0 140 84" role="img" aria-label="${esc(label)} ${pct}%">
     <path d="M18,66 A52,52 0 0 1 122,66" fill="none" stroke="${C.grid}" stroke-width="12" stroke-linecap="round"/>
-    ${pct > 0 ? `<path d="M18,66 A52,52 0 0 1 ${x.toFixed(1)},${y.toFixed(1)}" fill="none" stroke="${pct >= 80 ? C.reg : pct >= 40 ? C.bulk : "#c8553d"}" stroke-width="12" stroke-linecap="round"/>` : ""}
-    <text x="70" y="62" text-anchor="middle" font-size="20" font-weight="700" fill="currentColor">${Math.round(pct)}%</text></svg>
+    ${pct > 0 ? `<path d="M18,66 A52,52 0 0 1 ${x.toFixed(1)},${y.toFixed(1)}" fill="none" stroke="${color || (pct >= 80 ? C.reg : pct >= 40 ? C.bulk : "#c8553d")}" stroke-width="12" stroke-linecap="round"/>` : ""}
+    <text x="70" y="62" text-anchor="middle" font-size="20" font-weight="700" fill="currentColor">${color && pct < 10 ? (Math.round(pct * 10) / 10).toLocaleString("id-ID") : Math.round(pct)}%</text></svg>
     <b>${esc(label)}</b><small>${esc(sub)}</small></div>`;
 }
-function ring(n, total, label, color) {
+function ring(n, total, label, color, unit = "PO") {
   const pct = total ? n / total : 0, r = 34, c = 2 * Math.PI * r;
-  return `<div class="hd-ring"><svg viewBox="0 0 90 90" role="img" aria-label="${esc(label)} ${n} PO">
+  return `<div class="hd-ring"><svg viewBox="0 0 90 90" role="img" aria-label="${esc(label)} ${n} ${unit}">
     <circle cx="45" cy="45" r="${r}" fill="none" stroke="${C.grid}" stroke-width="9"/>
     ${n ? `<circle cx="45" cy="45" r="${r}" fill="none" stroke="${color}" stroke-width="9" stroke-linecap="round" stroke-dasharray="${(c * pct).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 45 45)"/>` : ""}
     <text x="45" y="44" text-anchor="middle" font-size="16" font-weight="700" fill="currentColor">${Math.round(pct * 100)}%</text>
-    <text x="45" y="60" text-anchor="middle" font-size="10" fill="${C.muted}">${n.toLocaleString("id-ID")} PO</text></svg><b>${esc(label)}</b></div>`;
+    <text x="45" y="60" text-anchor="middle" font-size="10" fill="${C.muted}">${n.toLocaleString("id-ID")} ${unit}</text></svg><b>${esc(label)}</b></div>`;
 }
 function hbars(rows) {   // rows: [{label, a (regular), b (bulk)}]
   if (!rows.length) return '<div class="empty">Belum ada data.</div>';
@@ -198,52 +198,85 @@ function homeMap(C0, branchSel) {
   return mapFrame(pins, [[ST_COL.over, "Over Budget"], [ST_COL.ok, "On Budget"], [ST_COL[""], "Belum lengkap"]], "Peta status budget per branch");
 }
 
+// deret periode untuk grafik tren: 8 batch terakhir, atau 6 bulan terakhir
+function homeTrend(P) {
+  if (P.per === "month") {
+    const m = S.hMonth || todayStr().slice(0, 7), out = []; let [y, mo] = m.split("-").map(Number);
+    for (let i = 0; i < 6; i++) { const ms = y + "-" + pad(mo); out.unshift({ label: monthLabel(ms).replace(/ \d{4}$/, ""), batches: BATCHES.filter(b => ((batchPeriod(b) || {}).start || "").slice(0, 7) === ms) }); mo--; if (!mo) { mo = 12; y--; } }
+    return out.filter(x => x.batches.length);
+  }
+  const i = BATCHES.indexOf(P.b); return BATCHES.slice(Math.max(0, i - 7), i + 1).map(b => ({ label: bLabel(b), batches: [b] }));
+}
+function hbarsTarget(rows) {   // rows: [{label, v, t, st}] food cost/box vs target
+  if (!rows.length) return '<div class="empty">Belum ada data.</div>';
+  const max = Math.max(...rows.map(r => Math.max(r.v || 0, r.t || 0)), 1);
+  return `<div class="hd-hbars">${rows.map(r => `<div class="hd-hrow" title="${esc(r.label)}: Food cost/box ${rpBox(r.v)} · Target ${r.t ? rp(Math.round(r.t)) : "belum diisi"}"><span class="lb">${esc(r.label)}</span>
+    <span class="bar" style="position:relative"><i style="width:${((r.v || 0) / max * 100).toFixed(1)}%;background:${ST_COL[r.st] === ST_COL[""] ? "#8fb39a" : ST_COL[r.st]}"></i>${r.t ? `<b class="hc-tick" style="left:${(r.t / max * 100).toFixed(1)}%"></b>` : ""}</span><span class="v">${r.v == null ? "—" : hdRp(r.v)}</span></div>`).join("")}</div>
+    <div class="hd-legend"><span><i style="background:${ST_COL.over}"></i>Over Budget</span><span><i style="background:${ST_COL.ok}"></i>On Budget</span><span><i style="background:#17261e;width:3px"></i>Target</span></div>`;
+}
 function vHomeCost() {
   const P = homePeriod(), today = new Date().toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" }), cur = currentBatch();
-  const allB = [...new Set([...P.batches, ...P.prev])], data = homeCostData(allB), hb = homeBranch();
+  const TR = P.batches.length ? homeTrend(P) : [];
+  const allB = [...new Set([...P.batches, ...P.prev, ...TR.flatMap(x => x.batches)])].sort(), data = homeCostData(allB), hb = homeBranch();
   const opt = (v, l, c) => `<option value="${esc(v)}" ${v === c ? "selected" : ""}>${esc(l)}</option>`;
   const months = [...new Set(BATCHES.map(b => ((batchPeriod(b) || {}).start || "").slice(0, 7)).filter(m => m && m <= todayStr().slice(0, 7)))].sort().reverse();
-  let h = `<section class="hd-top">${homeTabs()}<div><b>${esc(today)}</b><span class="muted"> · Batch berjalan </span><b>${esc(cur ? bFull(cur) : "—")}</b></div>
+  const today2 = new Date().toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
+  let h = `<section class="hd-top">${homeTabs()}<div><b>${esc(today2)}</b><span class="muted"> · Batch berjalan </span><b>${esc(cur ? bLabel(cur) : "—")}</b></div>
       <span style="flex:1"></span>
       <span class="row" style="gap:6px"><label for="hPer" class="muted">Periode</label><select id="hPer">${opt("batch", "Per batch", P.per)}${opt("month", "Per bulan", P.per)}</select>
         ${P.per === "month" ? `<select id="hMonth" aria-label="Bulan">${months.map(m => opt(m, monthLabel(m), S.hMonth || todayStr().slice(0, 7))).join("")}</select>` : batchPicker("hBatch", P.b, { list: BATCHES.filter(k => ((batchPeriod(k) || {}).start || "") <= todayStr()) })}</span>
       <span class="row" style="gap:6px"><label for="hBranch" class="muted">Branch</label><select id="hBranch">${branchOptsHtml(hb, "Semua branch")}</select></span>
       <button class="btn" id="hTv" title="Seluruh dashboard layar penuh untuk TV">${document.body.classList.contains("tv") ? "Keluar layar penuh" : "Mode TV"}</button></section>`;
-  if (!P.batches.length) h += `<section class="panel"><div class="empty">Belum ada batch di periode ini (cek Master Batch).</div></section>`;
-  else if (!data) h += `<section class="panel"><div class="empty">Memuat data biaya…</div></section>`;
-  else {
-    const C0 = homeCostCalc(P.batches, data), Cp = homeCostCalc(P.prev, data);
-    const X = hb ? (C0.by(hb) || homeCostCalc([], {}).T) : C0.T, Xp = hb ? (Cp.by(hb) || null) : Cp.T;
-    const cmp = (a, b, fm, upBad = true) => { if (!P.prev.length || b == null || a == null) return "&nbsp;"; const d = a - b;
-      return `${esc(P.prevLabel)}: ${fm(b)}${Math.abs(d) > 1e-9 ? ` · <span style="color:${(d > 0) === upBad ? "var(--tomato)" : "var(--leaf)"}">${d > 0 ? "▲" : "▼"} ${fm(Math.abs(d))}</span>` : ""}`; };
-    const tile = (label, val, sub, cls = "") => `<div class="hc-k ${cls}"><span>${label}</span><b>${val}</b><small>${sub}</small></div>`;
-    const nz = v => v || null, overN = C0.rows.filter(r => r.status === "over").length, okN = C0.rows.filter(r => r.status === "ok").length;
-    const stCls = X.status === "over" ? "over" : X.status === "ok" ? "ok" : "na";
-    h += `<section class="hc-kpis" aria-label="Indikator biaya ${esc(P.label)}">
-      ${tile("Total box", fmt(X.box), cmp(X.box, Xp && Xp.box, fmt, false))}
-      ${tile("Direct cost", rp(Math.round(X.direct)), cmp(X.direct, Xp && Xp.direct, v => hdRp(v)))}
-      ${tile("Pemakaian", rp(Math.round(X.pakai)), "Out − Return · " + cmp(X.pakai, Xp && Xp.pakai, v => hdRp(v)))}
-      ${tile("Target cost/box", X.target ? rp(Math.round(X.target)) : "—", X.target ? "dari Cost Recap" : "isi di Cost Recap")}
-      ${tile("Food cost/box", rpBox(X.fcBox), cmp(X.fcBox, Xp && Xp.fcBox, v => rp(Math.round(v))), X.status === "over" ? "bad" : "")}
-      ${tile("% Food cost", pctS(X.pFc), X.avg ? "÷ avg price " + rp(Math.round(X.avg)) : "isi avg price di Cost Recap")}
-      ${tile("Actual cost/box", rpBox(X.actBox), cmp(X.actBox, Xp && Xp.actBox, v => rp(Math.round(v))))}
-      ${tile("% Cost", pctS(X.pCost), "actual cost/box ÷ avg price")}
-      ${tile("Waste/box", rpBox(X.wsBox), rp(Math.round(X.waste)) + " waste")}
-      <div class="hc-k hc-st ${stCls}"><span>Status</span><b>${X.status === "over" ? "⚠ " : ""}${ST_LBL[X.status]}</b><small>${X.status ? (X.status === "over" ? "Food cost/box di atas target " + rp(Math.round(X.fcBox - X.target)) : "Sisa " + rp(Math.round(X.target - X.fcBox)) + "/box dari target") : "butuh box, Out/Return, dan target"}${!hb ? ` · ${overN} over · ${okN} on budget` : ""}</small></div>
-    </section>`;
-    const rows = C0.rows.filter(r => r.box || r.pakai || r.direct).filter(r => !hb || r.branch.toLowerCase() === hb.toLowerCase())
-      .sort((a, b) => ({ over: 0, ok: 1, "": 2 }[a.status] - { over: 0, ok: 1, "": 2 }[b.status]) || (b.fcBox || 0) - (a.fcBox || 0));
-    const unknown = C0.rows.filter(r => (r.box || r.pakai) && !BRANCH_LOC[r.branch]);
-    h += `<div class="hc-grid">
-      <section class="panel hd-card"><header><h2>Peta status budget · ${esc(P.label)}</h2><span class="hint">Ukuran titik = jumlah box · scroll/tombol +− untuk zoom, geser untuk pindah · klik titik untuk filter branch</span></header>
+  if (!P.batches.length) return h + `<section class="panel"><div class="empty">Belum ada batch di periode ini (cek Master Batch).</div></section>`;
+  if (!data) return h + `<section class="panel"><div class="empty">Memuat data biaya…</div></section>`;
+  const C0 = homeCostCalc(P.batches, data), Cp = homeCostCalc(P.prev, data), pick = C => hb ? (C.by(hb) || null) : C.T;
+  const X = pick(C0) || homeCostCalc([], {}).T, Xp = pick(Cp);
+  const cmp = (a, b, fm, upBad = true) => { if (!P.prev.length || b == null || a == null) return esc(P.prevLabel ? P.prevLabel + ": —" : ""); const d = a - b;
+    return `${esc(P.prevLabel)}: ${fm(b)}${Math.abs(d) > 1e-9 ? ` · <span style="color:${(d > 0) === upBad ? "var(--tomato)" : "var(--leaf)"}">${d > 0 ? "▲" : "▼"} ${fm(Math.abs(d))}</span>` : ""}`; };
+  const ki = (label, val, sub, cls = "") => `<div class="hd-ki ${cls}"><span>${label}</span><b>${val}</b><small>${sub}</small></div>`;
+  const rpR = v => rp(Math.round(v));
+  const rowsAll = C0.rows.filter(r => r.box || r.pakai || r.direct);
+  const overN = rowsAll.filter(r => r.status === "over").length, okN = rowsAll.filter(r => r.status === "ok").length, naN = rowsAll.length - overN - okN;
+  const stCls = X.status === "over" ? "over" : X.status === "ok" ? "ok" : "na";
+  const rows = rowsAll.filter(r => !hb || r.branch.toLowerCase() === hb.toLowerCase())
+    .sort((a, b) => ({ over: 0, ok: 1, "": 2 }[a.status] - { over: 0, ok: 1, "": 2 }[b.status]) || (b.fcBox || 0) - (a.fcBox || 0));
+  const unknown = rowsAll.filter(r => !BRANCH_LOC[r.branch]);
+  // tren
+  const T = TR.map(x => { const c = homeCostCalc(x.batches, data), y = pick(c) || {}; return { label: x.label, fc: y.fcBox || 0, tg: y.target || 0, act: y.actBox || 0 }; });
+  const pctGauge = (v, label, sub, bad) => gauge(v == null ? 0 : v * 100, label, sub, v == null ? C.grid : bad ? "#d64545" : "#1d7448");
+  h += `<div class="hd-grid">
+    <div class="hd-col">
+      <section class="panel hd-card"><header><h2>Indikator utama · Cost</h2><span class="hint">${esc(P.label)} · ${esc(hb || "semua branch")}</span></header>
+        <div class="hc-st ${stCls}"><span>Status</span><b>${X.status === "over" ? "⚠ " : ""}${ST_LBL[X.status]}</b><small>${X.status ? (X.status === "over" ? "Food cost/box di atas target " + rpR(X.fcBox - X.target) : "Sisa " + rpR(X.target - X.fcBox) + "/box dari target") : "butuh box, Out/Return, dan target"}</small></div>
+        ${ki("Total box", fmt(X.box), cmp(X.box, Xp && Xp.box, fmt, false))}
+        ${ki("Direct cost", rpR(X.direct), cmp(X.direct, Xp && Xp.direct, v => hdRp(v)))}
+        ${ki("Pemakaian", rpR(X.pakai), "Out − Return · " + cmp(X.pakai, Xp && Xp.pakai, v => hdRp(v)))}
+        ${ki("Target cost/box", X.target ? rpR(X.target) : "—", X.target ? "dari Cost Recap" : "isi di Cost Recap")}
+        ${ki("Food cost/box", rpBox(X.fcBox), cmp(X.fcBox, Xp && Xp.fcBox, rpR), X.status === "over" ? "bad" : "")}
+        ${ki("% Food cost", pctS(X.pFc), X.avg ? "food cost/box ÷ avg price " + rpR(X.avg) : "isi avg price di Cost Recap")}
+        ${ki("Actual cost/box", rpBox(X.actBox), cmp(X.actBox, Xp && Xp.actBox, rpR))}
+        ${ki("% Cost", pctS(X.pCost), "actual cost/box ÷ avg price")}
+        ${ki("Waste/box", rpBox(X.wsBox), rpR(X.waste) + " waste")}</section>
+    </div>
+    <div class="hd-col">
+      <section class="panel hd-card"><header><h2>Peta status budget</h2><span class="hint">Ukuran titik = jumlah box · scroll/tombol +− untuk zoom · klik titik untuk filter branch</span></header>
         ${homeMap(C0, hb)}${unknown.length ? `<p class="hint" style="padding:0 16px">Belum ada lokasi di peta: ${unknown.map(r => esc(r.branch)).join(", ")}</p>` : ""}</section>
-      <section class="panel hd-card"><header><h2>Per branch</h2><span class="hint">urut: Over Budget dulu</span></header>
-        ${rows.length ? `<div class="tw"><table class="hc-tbl"><thead><tr><th>Branch</th><th class="n">Box</th><th class="n" title="Food cost per box">FC/box</th><th class="n" title="Target cost per box">Target</th><th class="n" title="% Food cost">%FC</th><th class="n" title="Actual cost per box">Actual</th><th class="n">%Cost</th><th class="n" title="Waste per box">Waste</th><th>Status</th></tr></thead><tbody>
-          ${rows.map(r => `<tr class="${r.status === "over" ? "hc-over" : ""}" data-hbranch="${esc(r.branch)}" style="cursor:pointer"><td>${esc(r.branch)}</td><td class="n">${fmt(r.box)}</td><td class="n"><b>${r.fcBox == null ? "—" : fmt(Math.round(r.fcBox))}</b></td><td class="n">${r.target ? fmt(Math.round(r.target)) : "—"}</td><td class="n">${pctS(r.pFc)}</td><td class="n">${r.actBox == null ? "—" : fmt(Math.round(r.actBox))}</td><td class="n">${pctS(r.pCost)}</td><td class="n">${r.wsBox == null ? "—" : fmt(Math.round(r.wsBox))}</td>
-            <td>${r.status ? `<span class="hc-pill ${r.status}">${ST_LBL[r.status]}</span>` : '<span class="muted" title="Butuh box, Out/Return, dan target">—</span>'}</td></tr>`).join("")}</tbody></table></div>` : '<div class="empty">Belum ada data biaya di periode ini.</div>'}
-        <p class="hint" style="padding:0 16px 12px">Food cost/box = (Out − Return) ÷ box HG. Actual cost/box = (direct + indirect cost PO Regular) ÷ box, sama dengan Cost Recap. %Food cost dan %Cost dibagi avg price; target dan avg price dari Cost Recap (batch yang belum diisi memakai isian terakhir branch itu).${P.per === "month" ? " Per bulan = gabungan batch yang mulai di bulan itu (" + P.batches.map(bLabel).join(", ") + "); target dan avg price ditimbang jumlah box." : ""}${data.err ? " ⚠ " + esc(data.err) : ""}</p></section>
-    </div>`;
-  }
+      <section class="panel hd-card"><header><h2>Status budget branch</h2><span class="hint">${fmt(rowsAll.length)} branch · ${esc(P.label)}</span></header>
+        <div class="hd-rings" style="grid-template-columns:repeat(3,1fr)">${ring(overN, rowsAll.length, "Over Budget", ST_COL.over, "branch")}${ring(okN, rowsAll.length, "On Budget", ST_COL.ok, "branch")}${ring(naN, rowsAll.length, "Belum lengkap", "#8a9a90", "branch")}</div></section>
+      <section class="panel hd-card"><header><h2>Food cost/box per branch</h2><span class="hint">${esc(P.label)}</span></header>${hbarsTarget(rows.filter(r => r.fcBox != null).map(r => ({ label: r.branch, v: r.fcBox, t: r.target, st: r.status })))}</section>
+    </div>
+    <div class="hd-col">
+      <section class="panel hd-card"><header><h2>Persentase biaya</h2><span class="hint">÷ avg price</span></header>
+        <div class="hd-gauges">${pctGauge(X.pFc, "% Food cost", X.fcBox != null ? rpBox(X.fcBox) + "/box" : "—", X.status === "over")}${gauge(X.pCost == null ? 0 : X.pCost * 100, "% Cost", X.actBox != null ? rpBox(X.actBox) + "/box" : "—", X.pCost == null ? C.grid : C.pay)}</div></section>
+      <section class="panel hd-card"><header><h2>Food cost/box vs target</h2><span class="hint">${P.per === "month" ? "per bulan" : "per batch"}</span></header>${T.length ? barLine(T.map(x => x.label), T.map(x => x.fc), T.map(x => x.tg), "Food cost/box", "Target cost/box") : '<div class="empty">Belum ada data.</div>'}</section>
+      <section class="panel hd-card"><header><h2>Food cost vs actual cost</h2><span class="hint">per box · ${P.per === "month" ? "per bulan" : "per batch"}</span></header>${T.length ? area2(T.map(x => x.label), T.map(x => x.fc), T.map(x => x.act), "Food cost/box", "Actual cost/box") : '<div class="empty">Belum ada data.</div>'}</section>
+    </div>
+  </div>
+  <section class="panel hd-card" style="margin-top:14px"><header><h2>Per branch · ${esc(P.label)}</h2><span class="hint">urut: Over Budget dulu · klik baris untuk filter branch</span></header>
+    ${rows.length ? `<div class="tw"><table class="hc-tbl"><thead><tr><th>Branch</th><th class="n">Total box</th><th class="n">Direct cost</th><th class="n">Pemakaian</th><th class="n">Target cost/box</th><th class="n">Food cost/box</th><th class="n">% Food cost</th><th class="n">Actual cost/box</th><th class="n">% Cost</th><th class="n">Waste/box</th><th>Status</th></tr></thead><tbody>
+      ${rows.map(r => `<tr class="${r.status === "over" ? "hc-over" : ""}" data-hbranch="${esc(r.branch)}" style="cursor:pointer"><td>${esc(r.branch)}</td><td class="n">${fmt(r.box)}</td><td class="n">${fmt(Math.round(r.direct))}</td><td class="n">${fmt(Math.round(r.pakai))}</td><td class="n">${r.target ? fmt(Math.round(r.target)) : "—"}</td><td class="n"><b>${r.fcBox == null ? "—" : fmt(Math.round(r.fcBox))}</b></td><td class="n">${pctS(r.pFc)}</td><td class="n">${r.actBox == null ? "—" : fmt(Math.round(r.actBox))}</td><td class="n">${pctS(r.pCost)}</td><td class="n">${r.wsBox == null ? "—" : fmt(Math.round(r.wsBox))}</td>
+        <td>${r.status ? `<span class="hc-pill ${r.status}">${ST_LBL[r.status]}</span>` : '<span class="muted" title="Butuh box, Out/Return, dan target">Belum lengkap</span>'}</td></tr>`).join("")}</tbody></table></div>` : '<div class="empty">Belum ada data biaya di periode ini.</div>'}
+    <p class="hint" style="padding:0 16px 12px">Food cost/box = (Out − Return) ÷ box HG. Actual cost/box = (direct + indirect cost PO Regular) ÷ box, sama dengan Cost Recap. % Food cost dan % Cost dibagi avg price; target dan avg price dari Cost Recap (batch yang belum diisi memakai isian terakhir branch itu). Over Budget = food cost/box di atas target cost/box.${P.per === "month" ? " Per bulan = gabungan batch yang mulai di bulan itu (" + P.batches.map(bLabel).join(", ") + "); target dan avg price ditimbang jumlah box." : ""}${data.err ? " ⚠ " + esc(data.err) : ""}</p></section>`;
   return h;
 }
 
