@@ -690,15 +690,16 @@ function vDashTabs(recapTab) {
 document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-dtab]"); if (!b) return; S.dTab = b.dataset.dtab; render(); });
 // Nilai PO (semua PO approved): Total = Paid + Unpaid + Reject + Selisih Invoice
 S.pmon = {};
-function poMoneyPanel(kind, from, to) {
-  const key = [kind, from, to || "", S.branch].join("|");
-  if (!S.pmon[key] && S.db && S.db.poMoney) { S.pmon[key] = { loading: true }; S.db.poMoney(from, to, S.branch, kind).then(d => { S.pmon[key] = { data: d }; render(); }).catch(e => { S.pmon[key] = { err: e.message || String(e) }; render(); }); }
+function poMoneyPanel(kind, from, to, batch) {
+  if (batch) { from = "2026-11-01"; to = null; }   // filter batch: semua PO untuk batch tujuan itu, apa pun tanggal PO-nya
+  const key = [kind, from, to || "", S.branch, batch || ""].join("|");
+  if (!S.pmon[key] && S.db && S.db.poMoney) { S.pmon[key] = { loading: true }; S.db.poMoney(from, to, S.branch, kind, batch).then(d => { S.pmon[key] = { data: d }; render(); }).catch(e => { S.pmon[key] = { err: e.message || String(e) }; render(); }); }
   const c = S.pmon[key] || {}, M = (c.data && c.data.tot) || {};
   if (!c.data) return `<section class="panel"><div class="empty">${c.err ? esc(c.err) : "Memuat nilai PO…"}</div></section>`;
-  S.pmCtx = { from, to, branch: S.branch, kind };
+  S.pmCtx = { from, to, branch: S.branch, kind, batch };
   const ck = (html, b) => html.replace('<div class="kpi ', `<div role="button" tabindex="0" title="Klik untuk rincian per PO" data-pmb="${b}" class="kpi click `);
   const tot = num(M.total), p = v => tot ? " · " + (num(v) / tot * 100).toLocaleString("id-ID", { maximumFractionDigits: 1 }) + "%" : "";
-  return `<section class="panel"><header><h2>Nilai PO ${kind === "bulk" ? "Bulk" : "Regular"}</h2><span class="hint">${fmt(M.po || 0)} PO approved sejak ${fmtDate(from)}${to ? " s/d " + fmtDate(to) : ""}. Langsung dihitung sejak PO dibuat, tidak menunggu pembayaran.</span></header>
+  return `<section class="panel"><header><h2>Nilai PO ${kind === "bulk" ? "Bulk" : "Regular"}</h2><span class="hint">${fmt(M.po || 0)} PO approved${batch ? " untuk batch " + esc(bFull(batch)) : " dengan tanggal PO " + fmtDate(from) + (to ? " s/d " + fmtDate(to) : " dst.")}${S.branch ? " · " + esc(S.branch) : ""}. Dihitung dari nilai PO sejak PO dibuat, tidak menunggu barang datang atau dibayar.</span></header>
     <div class="body"><div class="kpis" style="grid-template-columns:repeat(5,minmax(0,1fr))">
       ${ck(kpiCard("", "Total nilai PO", rp(tot), fmt(M.items || 0) + " item", "buy"), "total")}${ck(kpiCard("good", "Paid", rp(M.paid), "sudah dibayar" + p(M.paid), "ok"), "paid")}
       ${ck(kpiCard("warn", "Unpaid", rp(M.unpaid), "belum dibayar" + p(M.unpaid), "wait"), "unpaid")}${ck(kpiCard("bad", "Reject", rp(M.reject), "ditolak / batal / qty kurang" + p(M.reject), "late"), "reject")}
@@ -712,7 +713,7 @@ async function pmOpen(bucket, ctx, page = 1, q = "") {
   let d; try { d = await S.db.poMoneyList({ bucket, ...ctx, q, limit: 50, offset: (page - 1) * 50 }); } catch (e) { $("#mBody").innerHTML = `<div class="banner">${esc(e.message || e)}</div>`; return; }
   if (!S.pmList || S.pmList.bucket !== bucket || S.pmList.page !== page) return;
   const pages = Math.max(1, Math.ceil(d.total / 50));
-  $("#mBody").innerHTML = `<div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:10px"><span class="hint">${fmt(d.total)} PO · ${rp(d.sum)}${ctx.branch ? " · " + esc(ctx.branch) : ""}${ctx.kind ? " · " + (ctx.kind === "bulk" ? "Bulk" : "Regular") : ""} · PO ${fmtDate(ctx.from)}${ctx.to ? " s/d " + fmtDate(ctx.to) : ""}</span>
+  $("#mBody").innerHTML = `<div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:10px"><span class="hint">${fmt(d.total)} PO · ${rp(d.sum)}${ctx.branch ? " · " + esc(ctx.branch) : ""}${ctx.kind ? " · " + (ctx.kind === "bulk" ? "Bulk" : "Regular") : ""} · ${ctx.batch ? "batch " + esc(bFull(ctx.batch)) : "PO " + fmtDate(ctx.from) + (ctx.to ? " s/d " + fmtDate(ctx.to) : "")}</span>
       <span style="flex:1"></span><input type="search" id="pmQ" placeholder="Cari No PO" value="${esc(q)}" style="max-width:220px"></div>
     ${d.rows.length ? `<div class="tw"><table><thead><tr><th>No PO</th><th>Tanggal PO</th><th>Branch</th><th>Supplier</th><th class="n">Nilai PO (Rp)</th><th class="n">${PM_LABEL[bucket]} (Rp)</th><th>Item</th></tr></thead><tbody>
       ${d.rows.map(r => `<tr class="click" data-pmpo="${esc(r.no_po)}" tabindex="0"><td style="white-space:nowrap"><b>${esc(r.no_po)}</b></td><td>${fmtDate(r.po_date)}</td><td>${esc(r.branch)}</td><td>${esc(r.supplier || "—")}</td>
@@ -776,7 +777,7 @@ function vDashboard() {
       <span class="row" style="gap:6px"><label for="dCC" class="muted">Cost center</label><select id="dCC">${opt("", "Semua cost center", fCC)}${ccList().map(c => opt(c.key, c.label, fCC)).join("")}</select></span>
       <span class="row" style="gap:6px"><label for="dScope" class="muted">Cakupan</label><select id="dScope">${opt("period", "Periode terpilih (" + monthLabel(period()) + ")", scope)}${opt("all", "Semua periode", scope)}</select></span>
       ${(seesAll() && S.branch) || fBatch || S.byear.dBatch || fCC || fOT || scope !== "period" ? '<button class="btn sm" id="dReset">Reset filter</button>' : ""}
-    </div><div class="body hint" style="padding-top:0">Menampilkan: ${esc(filtLbl)}. Belum dibayar dihitung dari semua PO yang belum dilunasi Finance (tidak dibatasi periode).${fCC ? " Dengan filter cost center, nilai PO campuran dihitung sesuai porsi item " + esc(fCC) + "-nya." : ""}</div></section>${poMoneyPanel(isBulk() ? "bulk" : "single", scope === "all" ? "2026-11-01" : (f < "2026-11-01" ? "2026-11-01" : f), scope === "all" ? null : t)}
+    </div><div class="body hint" style="padding-top:0">Menampilkan: ${esc(filtLbl)}. Belum dibayar dihitung dari semua PO yang belum dilunasi Finance (tidak dibatasi periode).${fCC ? " Dengan filter cost center, nilai PO campuran dihitung sesuai porsi item " + esc(fCC) + "-nya." : ""}</div></section>${poMoneyPanel(isBulk() ? "bulk" : "single", scope === "all" ? "2026-11-01" : (f < "2026-11-01" ? "2026-11-01" : f), scope === "all" ? null : t, fBatch)}
   <section class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))">
     ${kpi("", "Total pembelian", rp(tot.beli), tot.po + " PO · " + esc(scopeLbl), "buy")}
     ${kpi("good", "Sudah dibayar", rp(tot.bayar), tot.beli ? Math.round(tot.bayar / tot.beli * 100) + "% dari pembelian" : "—", "ok")}
