@@ -319,6 +319,7 @@
     async stockSo(branch, from, to) { return (await q(sb.rpc("hg_stock_so", { p_branch: branch || "", p_from: from, p_to: to }))) || []; },
     async stockMovement(branch, from, to, limit, offset) { return (await q(sb.rpc("hg_stock_movement", { p_branch: branch || "", p_from: from, p_to: to, p_limit: limit || 5000, p_offset: offset || 0 }))) || []; },
     async stockOpname(branch, from, to) { return (await q(sb.rpc("hg_stock_opname", { p_branch: branch || "", p_from: from, p_to: to }))) || []; },
+    async grPhotos(nobuks) { return nobuks.length ? (await q(sb.rpc("hg_gr_photos", { p_nobuks: nobuks }))) || {} : {}; },
     async recipes() {
       const [r, it] = await Promise.all([q(sb.from("recipes").select("*").order("product")), q(sb.from("recipe_items").select("*"))]);
       return (r || []).map(x => ({ ...x, items: (it || []).filter(i => i.recipe_id === x.id).sort((a, b) => a.item.localeCompare(b.item)) }));

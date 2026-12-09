@@ -193,12 +193,13 @@ function whRenderModal() {
     for (const [nobuk, lines] of groups) {
       const recs = whRecords(noPo, nobuk), amt = lines.reduce((s, g) => s + num(g.amount ?? num(g.qty) * num(g.price)), 0);
       const grDate = String(lines[0].created_at || "").slice(0, 10), dr = S.wh.draft[nobuk] || {};
-      const itemsCell = `<details><summary>${lines.length} item</summary><div class="hint">${lines.map(g => esc(g.item_name) + " · " + fmtQty(g.qty) + (g.uom ? " " + esc(g.uom) : "") + " · " + fmt(g.amount ?? num(g.qty) * num(g.price))).join("<br>")}</div></details>`;
+      const nImg = lines.reduce((s, g) => s + (g.imgs || []).length, 0), inv = (lines.find(g => g.invoice) || {}).invoice;
+      const itemsCell = `<details${nImg ? " open" : ""}><summary>${lines.length} item${nImg ? " · " + nImg + " foto" : ""}</summary><div class="hint">${lines.map(g => esc(g.item_name) + " · " + fmtQty(g.qty) + (g.uom ? " " + esc(g.uom) : "") + " · " + fmt(g.amount ?? num(g.qty) * num(g.price)) + grThumbs(g.imgs, g.item_name)).join("<br>")}</div></details>`;
       const arr = recs.length ? recs[0].arrival || "" : null, paidAny = recs.some(t => paidFor(t.id) > 0);
       const arrival = arr === null ? '<span class="muted">sebelum 1 Nov</span>'
         : canConf && (!paidAny || isAdmin()) ? `<input type="date" data-whdate="${esc(nobuk)}" value="${esc(dr.date !== undefined ? dr.date : arr || grDate)}" aria-label="Tanggal kedatangan ${esc(nobuk)}">`
         : arr ? fmtDate(arr) : '<span class="muted">belum diisi</span>';
-      h += `<tr><td style="white-space:nowrap"><b>${esc(nobuk)}</b></td><td>${grDate ? fmtDate(grDate) : "—"}</td><td>${itemsCell}</td><td class="n">${fmt(amt)}</td><td>${arrival}</td>`;
+      h += `<tr><td style="white-space:nowrap"><b>${esc(nobuk)}</b>${inv ? `<div><a href="${esc(inv)}" target="_blank" rel="noopener" class="gr-inv">🧾 Foto invoice</a></div>` : ""}</td><td>${grDate ? fmtDate(grDate) : "—"}</td><td>${itemsCell}</td><td class="n">${fmt(amt)}</td><td>${arrival}</td>`;
       if (!pd) h += `<td>${arr === null ? '<span class="muted">—</span>' : arr ? '<span class="pill ok">Terisi</span>' : '<span class="pill due">Belum diisi</span>'}</td></tr>`;
       else {
         const unpaid = recs.filter(t => !isPaid(t)), payable = unpaid.filter(t => canPayPO(t));

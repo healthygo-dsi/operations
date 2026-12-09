@@ -302,3 +302,7 @@ body.tv #view{max-width:none}
 .hd-tvtop[hidden]{display:none}
 .hd-tvtop:hover{border-color:#97b59d;background:var(--leaf-soft)}
 @media (max-width:1500px){.hd-date{display:none}}
+.gr-thumbs{display:inline-flex;gap:4px;vertical-align:middle;margin-left:6px;align-items:center}
+.gr-thumbs img{width:34px;height:34px;object-fit:cover;border-radius:6px;border:1px solid var(--line);display:block}
+.gr-thumbs img:hover{outline:2px solid var(--leaf)}
+.gr-inv{font-size:12px;white-space:nowrap}

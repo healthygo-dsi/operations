@@ -28,6 +28,10 @@ const stkDatalist = () => `<datalist id="stkItems">${stkItems().map(i => `<optio
 const stkLoading = (c, msg) => !c ? `<div class="empty">${msg || "Memuat…"}</div>` : c.err ? `<div class="banner">${esc(c.err)}</div>` : "";
 const stkNeedBranch = what => `<section class="panel"><div class="empty">Pilih branch di kanan atas untuk ${what}.</div></section>`;
 const q2 = n => fmtQty(Math.round((+n || 0) * 1000) / 1000);
+// foto item GR (thumbnail, klik = buka ukuran penuh) & foto invoice dari API Inbound
+const grThumbs = (imgs, item) => (imgs || []).length ? `<span class="gr-thumbs">${imgs.slice(0, 4).map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener" title="Foto ${esc(item || "")} ${i + 1}"><img src="${esc(u)}" loading="lazy" alt="Foto ${esc(item || "")}"></a>`).join("")}${imgs.length > 4 ? `<a href="${esc(imgs[4])}" target="_blank" rel="noopener" class="muted">+${imgs.length - 4}</a>` : ""}</span>` : "";
+const grPhotoCell = (p, item) => { if (!p) return '<span class="muted">—</span>'; const imgs = (p.items || {})[String(item || "").trim().toLowerCase()] || [];
+  const h = (p.invoice ? `<a href="${esc(p.invoice)}" target="_blank" rel="noopener" class="gr-inv" title="Foto invoice">🧾 Invoice</a>` : "") + grThumbs(imgs, item); return h || '<span class="muted">—</span>'; };
 // lokasi stok: dapur branch, Mini Warehouse branch ("MW <branch>"), atau DC. '' = semua dapur, '@mw' = semua Mini Warehouse
 const stkLoc = () => S.branch === "DC" ? "DC" : (S.stk.site === "mw" ? (S.branch ? "MW " + S.branch : "@mw") : S.branch);
 const stkLocLabel = (l = stkLoc()) => l === "" ? "semua branch" : l === "@mw" ? "semua Mini Warehouse" : l;
@@ -66,7 +70,8 @@ function vStockIn() {
   h += `<div class="body row" style="gap:10px;flex-wrap:wrap"><span class="chips">${STK_IN_ST.slice(1).map(s => `<button class="btn sm ${s === st ? "pri" : ""}" data-stkinst="${esc(s)}">${esc(s)} · ${fmt(cnt[s] || 0)}</button>`).join("")}</span>
     <span style="flex:1"></span>${hasArr ? `<span class="row" style="gap:6px"><label class="muted" for="stkPt">Jenis pembayaran</label><select id="stkPt">${PAY_TYPES.map(p => `<option ${S.stk.pt === p.key ? "selected" : ""}>${p.key}</option>`).join("")}</select></span><button class="btn pri" id="stkArrSave">Simpan tanggal kedatangan</button>` : ""}
     ${hasConv ? '<button class="btn pri" id="stkConvAll">Simpan konversi</button>' : ""}</div>`;
-  h += d.rows.length ? `<div class="tw"><table><thead><tr><th>Tanggal</th><th>Tanggal kedatangan</th>${!br ? "<th>Branch</th>" : ""}<th>No GR</th><th>No PO</th><th>Batch</th><th>Item GR</th><th class="n">Qty GR</th><th>Master item</th><th class="n">Qty stok</th><th class="n">Harga / satuan stok</th><th class="n">Total (Rp)</th><th>Jenis</th><th>Status</th></tr></thead><tbody>
+  const ph = d.rows.length ? stkGet("ph|" + key, () => S.db.grPhotos ? S.db.grPhotos([...new Set(d.rows.map(r => r.nobuk))]) : Promise.resolve({})) : null, PH = (ph && ph.data) || {};
+  h += d.rows.length ? `<div class="tw"><table><thead><tr><th>Tanggal</th><th>Tanggal kedatangan</th>${!br ? "<th>Branch</th>" : ""}<th>No GR</th><th>No PO</th><th>Batch</th><th>Item GR</th><th class="n">Qty GR</th><th>Master item</th><th class="n">Qty stok</th><th class="n">Harga / satuan stok</th><th class="n">Total (Rp)</th><th>Jenis</th><th>Status</th><th>Foto</th></tr></thead><tbody>
     ${d.rows.map(r => { const sq = r.stock_qty == null ? null : num(r.stock_qty), act = r.status === "Perlu padanan item" && fix ? ' <a href="#s_fix" class="hint">pasangkan</a>' : r.status === "Belum diisi tgl kedatangan" ? ' <span class="hint">diisi purchasing</span>' : "";
       const av = S.stk.arr[r.nobuk] !== undefined ? S.stk.arr[r.nobuk] : (r.arrival_date || "");
       const arrCell = conv && (!r.paid || isAdmin()) ? `<input type="date" data-stkarr="${esc(r.nobuk)}" value="${esc(av)}" aria-label="Tanggal kedatangan ${esc(r.nobuk)}">${r.arrival_date ? "" : `<div class="hint">GR ${fmtDate(r.date)}</div>`}` : r.arrival_date ? fmtDate(r.arrival_date) + (r.paid ? ' <span class="muted">(sudah dibayar)</span>' : "") : '<span class="muted">belum diisi</span>';
@@ -74,8 +79,8 @@ function vStockIn() {
         <td>${esc(r.api_item)}</td><td class="n">${q2(r.qty)} ${esc(r.uom)}</td><td>${r.item ? esc(r.item) : '<span class="muted">—</span>'}</td>
         <td class="n" style="white-space:nowrap">${conv && r.item && !r.same_uom && r.arrival_date ? `1 ${esc(r.uom)} = <input type="number" step="any" min="0" style="width:80px;text-align:right" data-stkconv="${esc([r.nobuk, r.api_item, r.uom].join("|"))}" data-old="${esc(r.factor ?? "")}" value="${esc(r.factor ?? "")}" aria-label="Isi 1 ${esc(r.uom)} ${esc(r.api_item)} dalam ${esc(r.item_uom)}"> ${esc(r.item_uom)}${sq != null ? `<div class="hint">= ${q2(sq)} ${esc(r.item_uom)}</div>` : ""}`
           : sq != null ? q2(sq) + " " + esc(r.item_uom || r.uom) + (!r.same_uom && r.factor ? ` <span class="muted">(×${fmtQty(r.factor)})</span>` : "") : "—"}</td>
-        <td class="n">${sq ? fmt(Math.round(num(r.amount) / sq)) : "—"}</td><td class="n">${fmt(Math.round(r.amount))}</td><td>${esc(r.grp || "")}</td><td style="white-space:nowrap">${stkInPill(r.status)}${act}</td></tr>`; }).join("")}
-    <tr class="sec"><td colspan="${br ? 10 : 11}"><b>${fmt(d.total)} baris GR</b></td><td class="n"><b>${fmt(Math.round(d.amount))}</b></td><td colspan="2"></td></tr>
+        <td class="n">${sq ? fmt(Math.round(num(r.amount) / sq)) : "—"}</td><td class="n">${fmt(Math.round(r.amount))}</td><td>${esc(r.grp || "")}</td><td style="white-space:nowrap">${stkInPill(r.status)}${act}</td><td style="white-space:nowrap">${ph ? grPhotoCell(PH[r.nobuk], r.api_item) : '<span class="muted">…</span>'}</td></tr>`; }).join("")}
+    <tr class="sec"><td colspan="${br ? 10 : 11}"><b>${fmt(d.total)} baris GR</b></td><td class="n"><b>${fmt(Math.round(d.amount))}</b></td><td colspan="3"></td></tr>
     </tbody></table></div>${stkPager("in", d.total, size)}` : '<div class="empty">Tidak ada baris GR pada filter ini.</div>';
   return h + "</section>";
 }
