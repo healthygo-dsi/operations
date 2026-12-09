@@ -3,7 +3,7 @@
 "use strict";
 
 const STK_KIND = { s_out: "out", s_return: "return", s_waste: "waste" };
-const STK_LABEL = { out: "Out", return: "Return", waste: "Waste", in: "In (GR)", tin: "Transfer masuk", tout: "Transfer keluar" };
+const STK_LABEL = { out: "Out", return: "Return", waste: "Waste", in: "In (GR)", tin: "Transfer masuk", tout: "Transfer keluar", pin: "Hasil produksi", pout: "Bahan produksi" };
 S.stk = { cache: {}, loading: {}, form: null, q: "", pg: {}, from: "", to: "", batch: "", grp: "", itemQ: "", cardItem: "", opFrom: "", opTo: "", start: null, maps: null };
 
 // cache data async: key -> {data, err}; render ulang setelah selesai
@@ -36,7 +36,7 @@ const grPhotoCell = (p, item) => { if (!p) return '<span class="muted">—</span
 const stkLoc = () => S.branch === "DC" ? "DC" : (S.stk.site === "mw" ? (S.branch ? "MW " + S.branch : "@mw") : S.branch);
 const stkLocLabel = (l = stkLoc()) => l === "" ? "semua branch" : l === "@mw" ? "semua Mini Warehouse" : l;
 const stkSiteSel = () => S.branch === "DC" ? "" : `<select id="stkSite" aria-label="Lokasi stok"><option value="">Dapur (branch)</option><option value="mw" ${S.stk.site === "mw" ? "selected" : ""}>Mini Warehouse</option></select>`;
-const STK_IN_K = ["in", "tin", "return"], STK_OUT_K = ["out", "tout"];
+const STK_IN_K = ["in", "tin", "pin", "return"], STK_OUT_K = ["out", "tout", "pout"];
 const stkSign = k => STK_IN_K.includes(k) ? 1 : STK_OUT_K.includes(k) ? -1 : 0;
 function stkDownload(name, cols, rows) {
   if (!rows.length) return toast("Tidak ada data untuk diunduh.");
@@ -63,18 +63,19 @@ function vStockIn() {
       <span class="row" style="gap:6px"><label class="muted" for="stkFrom">Tanggal</label><input type="date" id="stkFrom" value="${esc(from)}"><label class="muted" for="stkTo">s/d</label><input type="date" id="stkTo" value="${esc(to)}"></span>
       <select id="stkInSt" aria-label="Status">${STK_IN_ST.map(s => `<option value="${esc(s)}" ${s === st ? "selected" : ""}>${s === "All" ? "Semua status" : esc(s)}${s !== "All" && cnt[s] !== undefined ? " (" + fmt(cnt[s]) + ")" : ""}</option>`).join("")}</select>
       <input type="search" id="stkQ" placeholder="Cari item / No GR / No PO" value="${esc(S.stk.q)}" style="max-width:220px"></header>
-    <p class="hint" style="padding:0 18px">${conv ? "Isi tanggal kedatangan tiap GR di kolom Tanggal kedatangan (satu GR cukup diisi sekali), pilih jenis pembayaran, lalu klik Simpan tanggal kedatangan. GR yang sudah dibayar tidak bisa diubah. " : ""}${conv ? "Isi konversi satuan di kolom Qty stok untuk baris yang satuan GR-nya beda dengan master item (isi 1 satuan GR dalam satuan master item; total harga tetap), lalu klik Simpan konversi. " : ""}Baris GR otomatis masuk stok bila tanggal kedatangan sudah diisi purchasing, tanggalnya sejak <b>${d ? esc(fmtDate(d.start)) : "…"}</b> (tanggal mulai stok), item sudah terpasang ke master item, dan satuannya sama atau sudah dikonversi. Asset tidak masuk stok. Tanggal = tanggal kedatangan, atau tanggal GR bila belum diisi.</p>`;
+    <p class="hint" style="padding:0 18px">Tanggal kedatangan otomatis dari tanggal terima di sistem Warehouse (API) dan tidak perlu diisi lagi. ${conv ? "Hanya GR lama yang belum punya tanggal terima dari API yang masih bisa diisi manual. " : ""}${conv ? "Isi konversi satuan di kolom Qty stok untuk baris yang satuan GR-nya beda dengan master item (isi 1 satuan GR dalam satuan master item; total harga tetap), lalu klik Simpan konversi. " : ""}Baris GR otomatis masuk stok bila tanggal kedatangan sudah ada, tanggalnya sejak <b>${d ? esc(fmtDate(d.start)) : "…"}</b> (tanggal mulai stok), item sudah terpasang ke master item, dan satuannya sama atau sudah dikonversi. Asset tidak masuk stok. Tanggal = tanggal kedatangan, atau tanggal GR bila belum diisi.</p>`;
   if (stkLoading(c)) return h + stkLoading(c) + "</section>";
-  const hasConv = conv && d.rows.some(r => r.item && !r.same_uom && r.arrival_date), hasArr = conv && d.rows.some(r => !r.paid || isAdmin());
+  const ph = d.rows.length ? stkGet("ph|" + key, () => S.db.grPhotos ? S.db.grPhotos([...new Set(d.rows.map(r => r.nobuk))]) : Promise.resolve({})) : null, PH = (ph && ph.data) || {};
+  const apiDate = r => (PH[r.nobuk] || {}).received_at, canArr = r => conv && (!r.paid || isAdmin()) && !!(ph && ph.data) && !apiDate(r);
+  const hasConv = conv && d.rows.some(r => r.item && !r.same_uom && r.arrival_date), hasArr = d.rows.some(canArr);
   S.stk.arr = S.stk.arr || {};
   h += `<div class="body row" style="gap:10px;flex-wrap:wrap"><span class="chips">${STK_IN_ST.slice(1).map(s => `<button class="btn sm ${s === st ? "pri" : ""}" data-stkinst="${esc(s)}">${esc(s)} · ${fmt(cnt[s] || 0)}</button>`).join("")}</span>
     <span style="flex:1"></span>${hasArr ? `<span class="row" style="gap:6px"><label class="muted" for="stkPt">Jenis pembayaran</label><select id="stkPt">${PAY_TYPES.map(p => `<option ${S.stk.pt === p.key ? "selected" : ""}>${p.key}</option>`).join("")}</select></span><button class="btn pri" id="stkArrSave">Simpan tanggal kedatangan</button>` : ""}
     ${hasConv ? '<button class="btn pri" id="stkConvAll">Simpan konversi</button>' : ""}</div>`;
-  const ph = d.rows.length ? stkGet("ph|" + key, () => S.db.grPhotos ? S.db.grPhotos([...new Set(d.rows.map(r => r.nobuk))]) : Promise.resolve({})) : null, PH = (ph && ph.data) || {};
   h += d.rows.length ? `<div class="tw"><table><thead><tr><th>Tanggal</th><th>Tanggal kedatangan</th>${!br ? "<th>Branch</th>" : ""}<th>No GR</th><th>No PO</th><th>Batch</th><th>Item GR</th><th class="n">Qty GR</th><th>Master item</th><th class="n">Qty stok</th><th class="n">Harga / satuan stok</th><th class="n">Total (Rp)</th><th>Jenis</th><th>Status</th><th>Foto</th></tr></thead><tbody>
-    ${d.rows.map(r => { const sq = r.stock_qty == null ? null : num(r.stock_qty), act = r.status === "Perlu padanan item" && fix ? ' <a href="#s_fix" class="hint">pasangkan</a>' : r.status === "Belum diisi tgl kedatangan" ? ' <span class="hint">diisi purchasing</span>' : "";
+    ${d.rows.map(r => { const sq = r.stock_qty == null ? null : num(r.stock_qty), act = r.status === "Perlu padanan item" && fix ? ' <a href="#s_fix" class="hint">pasangkan</a>' : r.status === "Belum diisi tgl kedatangan" ? ' <span class="hint">menunggu tanggal terima dari API</span>' : "";
       const av = S.stk.arr[r.nobuk] !== undefined ? S.stk.arr[r.nobuk] : (r.arrival_date || "");
-      const arrCell = conv && (!r.paid || isAdmin()) ? `<input type="date" data-stkarr="${esc(r.nobuk)}" value="${esc(av)}" aria-label="Tanggal kedatangan ${esc(r.nobuk)}">${r.arrival_date ? "" : `<div class="hint">GR ${fmtDate(r.date)}</div>`}` : r.arrival_date ? fmtDate(r.arrival_date) + (r.paid ? ' <span class="muted">(sudah dibayar)</span>' : "") : '<span class="muted">belum diisi</span>';
+      const arrCell = apiDate(r) ? `${r.arrival_date ? fmtDate(r.arrival_date) : fmtDate(String(apiDate(r)).slice(0, 10))} <span class="pill ok" title="Tanggal terima dari sistem Warehouse">API</span>` : canArr(r) ? `<input type="date" data-stkarr="${esc(r.nobuk)}" value="${esc(av)}" aria-label="Tanggal kedatangan ${esc(r.nobuk)}">${r.arrival_date ? "" : `<div class="hint">GR ${fmtDate(r.date)}</div>`}` : r.arrival_date ? fmtDate(r.arrival_date) + (r.paid ? ' <span class="muted">(sudah dibayar)</span>' : "") : `<span class="muted">${ph && ph.data ? "belum ada" : "…"}</span>`;
       return `<tr><td>${fmtDate(r.date)}${r.arrival_date ? "" : ' <span class="muted">(GR)</span>'}</td><td style="white-space:nowrap">${arrCell}</td>${!br ? `<td>${esc(r.branch)}</td>` : ""}<td style="white-space:nowrap">${esc(r.nobuk)}</td><td style="white-space:nowrap">${esc(r.no_po)}</td><td>${esc(bLabel(r.batch))}</td>
         <td>${esc(r.api_item)}</td><td class="n">${q2(r.qty)} ${esc(r.uom)}</td><td>${r.item ? esc(r.item) : '<span class="muted">—</span>'}</td>
         <td class="n" style="white-space:nowrap">${conv && r.item && !r.same_uom && r.arrival_date ? `1 ${esc(r.uom)} = <input type="number" step="any" min="0" style="width:80px;text-align:right" data-stkconv="${esc([r.nobuk, r.api_item, r.uom].join("|"))}" data-old="${esc(r.factor ?? "")}" value="${esc(r.factor ?? "")}" aria-label="Isi 1 ${esc(r.uom)} ${esc(r.api_item)} dalam ${esc(r.item_uom)}"> ${esc(r.item_uom)}${sq != null ? `<div class="hint">= ${q2(sq)} ${esc(r.item_uom)}</div>` : ""}`
@@ -196,15 +197,15 @@ function stkCostModel(sum, box, b, batches) {
   const fc = (batch, grp) => agg(batch, grp, ["out"]) - agg(batch, grp, ["return"]);
   const cpb = batch => box[batch] ? fc(batch, "") / box[batch] : null;
   const unp = sum.filter(r => r.batch <= b && num(r.unpriced) > 0).reduce((s, r) => s + num(r.unpriced), 0);
-  const hasTin = sum.some(r => r.kind === "tin"), hasTout = sum.some(r => r.kind === "tout");
-  const mv = [["Stock awal", (x, g) => upto(x, g)], ["Stock in (GR)", (x, g) => agg(x, g, ["in"])], ...(hasTin ? [["Transfer masuk", (x, g) => agg(x, g, ["tin"])]] : []),
+  const hasTin = sum.some(r => r.kind === "tin"), hasTout = sum.some(r => r.kind === "tout"), hasP = sum.some(r => r.kind === "pin" || r.kind === "pout");
+  const mv = [["Stock awal", (x, g) => upto(x, g)], ["Stock in (GR)", (x, g) => agg(x, g, ["in"])], ...(hasTin ? [["Transfer masuk", (x, g) => agg(x, g, ["tin"])]] : []), ...(hasP ? [["Hasil produksi (resep)", (x, g) => agg(x, g, ["pin"])], ["Bahan dipakai produksi", (x, g) => agg(x, g, ["pout"])]] : []),
     ["Stock out", (x, g) => agg(x, g, ["out"])], ["Return", (x, g) => agg(x, g, ["return"])], ...(hasTout ? [["Transfer keluar", (x, g) => agg(x, g, ["tout"])]] : []),
     ["Food Cost (Out − Return)", (x, g) => fc(x, g), 1], ["Sisa stock", (x, g) => upto(x, g) + agg(x, g, STK_IN_K) - agg(x, g, STK_OUT_K)], ["Waste (rekap)", (x, g) => agg(x, g, ["waste"]), 2]]
     .map(([l, fn, st]) => ({ label: l, st, bb: Math.round(fn(b, "Bahan Baku")), pk: Math.round(fn(b, "Packaging")), tot: Math.round(fn(b, "")), prev: prev ? Math.round(fn(prev, "")) : null }));
   const catOf = r => r.category || "Tanpa kategori";
   const cq = (cat, kinds) => sum.filter(r => r.batch === b && catOf(r) === cat && kinds.includes(r.kind)).reduce((s, r) => s + num(r.amount), 0);
   const cup = cat => sum.filter(r => r.batch < b && catOf(r) === cat).reduce((s, r) => s + stkSign(r.kind) * num(r.amount), 0);
-  const cats = [...new Set(sum.map(catOf))].sort().map(ct => { const aw = cup(ct), i = cq(ct, ["in", "tin"]), o = cq(ct, ["out"]), r = cq(ct, ["return"]), w = cq(ct, ["waste"]), tf = cq(ct, ["tout"]);
+  const cats = [...new Set(sum.map(catOf))].sort().map(ct => { const aw = cup(ct), i = cq(ct, ["in", "tin", "pin"]), o = cq(ct, ["out"]), r = cq(ct, ["return"]), w = cq(ct, ["waste"]), tf = cq(ct, ["tout", "pout"]);
     return { cat: ct, aw: Math.round(aw), i: Math.round(i), o: Math.round(o), r: Math.round(r), tf: Math.round(tf), fc: Math.round(o - r), sisa: Math.round(aw + i + r - o - tf), w: Math.round(w) }; }).filter(x => x.aw || x.i || x.o || x.r || x.w || x.tf);
   return { b, prev, bi, fc, cpb, unp, mv, cats, box: box[b] ?? null, boxPrev: prev ? box[prev] ?? null : null };
 }
@@ -297,7 +298,7 @@ function vStockCard() {
   if (!rows.length) return h + '<div class="empty">Belum ada pergerakan stok untuk item ini.</div></section>';
   // harga harian
   const days = new Map(); rows.forEach(r => { const d = days.get(r.date) || { date: r.date, in_q: 0, in_a: 0, out_q: 0, out_a: 0, ret_q: 0, ret_a: 0, ws_q: 0, bal_q: 0, bal_a: 0, avg: 0 };
-    const k = r.kind === "in" || r.kind === "tin" ? "in" : r.kind === "out" || r.kind === "tout" ? "out" : r.kind === "return" ? "ret" : "ws"; d[k + "_q"] += num(r.qty); if (k !== "ws") d[k + "_a"] += num(r.amount);
+    const k = r.kind === "in" || r.kind === "tin" || r.kind === "pin" ? "in" : r.kind === "out" || r.kind === "tout" || r.kind === "pout" ? "out" : r.kind === "return" ? "ret" : "ws"; d[k + "_q"] += num(r.qty); if (k !== "ws") d[k + "_a"] += num(r.amount);
     d.bal_q = num(r.bal_qty); d.bal_a = num(r.bal_amt); d.avg = num(r.avg); days.set(r.date, d); });
   const last = rows[rows.length - 1];
   h += `<div class="body"><div class="kpis" style="grid-template-columns:repeat(3,minmax(0,1fr))">
@@ -312,9 +313,9 @@ function vStockCard() {
     </tbody></table></div>
     <header style="border-top:1px solid var(--line)"><h2>Semua transaksi</h2></header>
     <div class="tw"><table><thead><tr><th>Tanggal</th><th>Jenis</th><th>Referensi</th><th>Batch</th><th>Tgl menu</th><th class="n">Qty</th><th class="n">Harga</th><th class="n">Total (Rp)</th><th class="n">Saldo qty</th><th class="n">Saldo Rp</th><th class="n">Rata-rata</th><th>Keterangan</th></tr></thead><tbody>
-      ${rows.slice().reverse().map(r => `<tr><td>${fmtDate(r.date)}</td><td>${r.kind === "in" ? '<span class="pill ok">In (GR)</span>' : r.kind === "tin" ? '<span class="pill ok">Transfer masuk</span>' : r.kind === "tout" ? '<span class="pill due">Transfer keluar</span>' : r.kind === "out" ? '<span class="pill due">Out</span>' : r.kind === "return" ? '<span class="pill type">Return</span>' : '<span class="pill late">Waste</span>'}</td>
-        <td>${r.kind === "in" || r.kind === "tin" || r.kind === "tout" || String(r.ref).startsWith("TF") ? esc(r.ref) + (r.by ? ' <span class="muted">· ' + esc(r.by) + "</span>" : "") : '<span class="muted">' + esc(r.by || "") + "</span>"}</td><td>${esc(bLabel(r.batch))}</td><td>${r.menu_date ? fmtDate(r.menu_date) : ""}</td>
-        <td class="n">${r.kind === "out" || r.kind === "tout" ? "−" : r.kind === "waste" ? "(" : ""}${q2(r.qty)}${r.kind === "waste" ? ")" : ""}</td><td class="n">${fmt(Math.round(r.price))}${r.kind === "in" && !r.priced ? " ⚠" : ""}</td><td class="n">${fmt(Math.round(r.amount))}</td>
+      ${rows.slice().reverse().map(r => `<tr><td>${fmtDate(r.date)}</td><td>${r.kind === "in" ? '<span class="pill ok">In (GR)</span>' : r.kind === "tin" ? '<span class="pill ok">Transfer masuk</span>' : r.kind === "pin" ? '<span class="pill ok">Hasil produksi</span>' : r.kind === "pout" ? '<span class="pill due">Bahan produksi</span>' : r.kind === "tout" ? '<span class="pill due">Transfer keluar</span>' : r.kind === "out" ? '<span class="pill due">Out</span>' : r.kind === "return" ? '<span class="pill type">Return</span>' : '<span class="pill late">Waste</span>'}</td>
+        <td>${["in", "tin", "tout", "pin", "pout"].includes(r.kind) || String(r.ref).startsWith("TF") ? esc(r.ref) + (r.by ? ' <span class="muted">· ' + esc(r.by) + "</span>" : "") : '<span class="muted">' + esc(r.by || "") + "</span>"}</td><td>${esc(bLabel(r.batch))}</td><td>${r.menu_date ? fmtDate(r.menu_date) : ""}</td>
+        <td class="n">${r.kind === "out" || r.kind === "tout" || r.kind === "pout" ? "−" : r.kind === "waste" ? "(" : ""}${q2(r.qty)}${r.kind === "waste" ? ")" : ""}</td><td class="n">${fmt(Math.round(r.price))}${r.kind === "in" && !r.priced ? " ⚠" : ""}</td><td class="n">${fmt(Math.round(r.amount))}</td>
         <td class="n">${q2(r.bal_qty)}</td><td class="n">${fmt(Math.round(r.bal_amt))}</td><td class="n">${fmt(Math.round(r.avg))}</td><td>${esc(r.note || "")}</td></tr>`).join("")}
     </tbody></table></div></section>`;
   return h;
@@ -458,7 +459,7 @@ document.addEventListener("click", async e => {
   if (el.id === "stkCardXls") {
     const it = stkItem(S.stk.cardItem), c = it && S.stk.cache["card|" + br + "|" + it.name]; if (!c || !c.data) return toast("Data belum dimuat.");
     return stkDownload("KartuStok_" + it.name, [["Tanggal", "date", 12], ["Jenis", "", 10], ["Referensi", "", 34], ["Batch", "", 10], ["Tanggal Menu", "date", 12], ["Qty", "num", 10], ["Harga", "money", 12], ["Total Rp", "money", 14], ["Saldo Qty", "num", 12], ["Saldo Rp", "money", 14], ["Harga Rata-rata", "money", 14], ["Keterangan", "", 20]],
-      c.data.map(r => [r.date, STK_LABEL[r.kind], r.kind === "in" || r.kind === "tin" || r.kind === "tout" ? r.ref : r.by || "", bLabel(r.batch), r.menu_date || "", r.qty, Math.round(r.price), Math.round(r.amount), r.bal_qty, Math.round(r.bal_amt), Math.round(r.avg), r.note || ""]));
+      c.data.map(r => [r.date, STK_LABEL[r.kind], ["in", "tin", "tout", "pin", "pout"].includes(r.kind) ? r.ref : r.by || "", bLabel(r.batch), r.menu_date || "", r.qty, Math.round(r.price), Math.round(r.amount), r.bal_qty, Math.round(r.bal_amt), Math.round(r.avg), r.note || ""]));
   }
 });
 document.addEventListener("input", e => {

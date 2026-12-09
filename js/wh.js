@@ -196,7 +196,9 @@ function whRenderModal() {
       const nImg = lines.reduce((s, g) => s + (g.imgs || []).length, 0), inv = (lines.find(g => g.invoice) || {}).invoice;
       const itemsCell = `<details${nImg ? " open" : ""}><summary>${lines.length} item${nImg ? " · " + nImg + " foto" : ""}</summary><div class="hint">${lines.map(g => esc(g.item_name) + " · " + fmtQty(g.qty) + (g.uom ? " " + esc(g.uom) : "") + " · " + fmt(g.amount ?? num(g.qty) * num(g.price)) + grThumbs(g.imgs, g.item_name)).join("<br>")}</div></details>`;
       const arr = recs.length ? recs[0].arrival || "" : null, paidAny = recs.some(t => paidFor(t.id) > 0);
+      const apiRec = (lines.find(g => g.received_at) || {}).received_at;
       const arrival = arr === null ? '<span class="muted">sebelum 1 Nov</span>'
+        : apiRec ? `${fmtDate(arr || String(apiRec).slice(0, 10))} <span class="pill ok" title="Tanggal terima dari sistem Warehouse">API</span>`
         : canConf && (!paidAny || isAdmin()) ? `<input type="date" data-whdate="${esc(nobuk)}" value="${esc(dr.date !== undefined ? dr.date : arr || grDate)}" aria-label="Tanggal kedatangan ${esc(nobuk)}">`
         : arr ? fmtDate(arr) : '<span class="muted">belum diisi</span>';
       h += `<tr><td style="white-space:nowrap"><b>${esc(nobuk)}</b>${inv ? `<div><a href="${esc(inv)}" target="_blank" rel="noopener" class="gr-inv">🧾 Foto invoice</a></div>` : ""}</td><td>${grDate ? fmtDate(grDate) : "—"}</td><td>${itemsCell}</td><td class="n">${fmt(amt)}</td><td>${arrival}</td>`;
@@ -210,9 +212,10 @@ function whRenderModal() {
     }
     h += "</tbody></table></div>";
     const todo = managed.filter(nb => !arrOf(nb));
-    if (!pd && canConf && managed.length) h += `<div class="formfoot"><span class="row" style="gap:6px"><label class="muted" for="whPt">Jenis pembayaran</label>
+    const manual = managed.filter(nb => !(groups.get(nb) || []).some(g => g.received_at));
+    if (!pd && canConf && manual.length) h += `<div class="formfoot"><span class="row" style="gap:6px"><label class="muted" for="whPt">Jenis pembayaran</label>
         <select id="whPt">${PAY_TYPES.map(p => `<option ${S.wh.draftPt === p.key ? "selected" : ""}>${p.key}</option>`).join("")}</select></span>
-        <span class="sum">${todo.length ? todo.length + " GR belum diisi" : "Semua GR sudah diisi (bisa diubah)"}</span><button class="btn pri" id="whSaveAll">Simpan tanggal kedatangan</button></div>`;
+        <span class="sum">${manual.length} GR lama tanpa tanggal terima dari API</span><button class="btn pri" id="whSaveAll">Simpan tanggal kedatangan</button></div>`;
     if (pd) h += whDecideHtml(noPo, [...groups.keys()]);
   }
   if (mode === "payment" && d.po.length) {
@@ -221,7 +224,7 @@ function whRenderModal() {
     else if (missing > 0 && canClose && (S.wh.items[noPo] || []).some(x => !x.settled)) h += `<div class="formfoot" style="margin-top:10px"><span class="sum">${missing} item belum ber-GR. Bila semua sisa item batal dikirim, Tutup PO: item yang belum lunas jadi Reject.</span>
       <input id="whCloseNote" placeholder="Alasan (mis. supplier batal kirim)" style="width:240px"><button class="btn" id="whClosePo">Tutup PO</button></div>`;
   }
-  h += `<p class="hint">${mode === "payment" ? "Tiap GR bisa dibayar begitu tanggal kedatangannya diisi purchasing di Stok In, walau item PO lain belum datang. Regular: isi nominal final (otomatis nilai GR; ubah bila ada diskon supplier) lalu Approve, atau Reject dengan alasan. Bulk: ubah nominal final lalu Simpan harga final, kemudian Bayar cicilan (nominal bebas) atau Lunasi sisa. PO Closed setelah semua GR lunas atau di-reject dan semua item ber-GR; bila sisa item batal dikirim, klik Tutup PO." : "GR dari API Warehouse otomatis menjadi Purchase. Isi tanggal kedatangan tiap GR (otomatis tanggal GR, bisa diubah), lalu Simpan; GR yang sudah diisi masuk direct cost (Cost Recap). Item Packaging & Non Food, Asset & Equipment, serta PO branch DC masuk Bulk Order."}</p><span class="err" id="fErr" role="alert"></span>`;
+  h += `<p class="hint">${mode === "payment" ? "Tiap GR bisa dibayar begitu tanggal kedatangannya diisi purchasing di Stok In, walau item PO lain belum datang. Regular: isi nominal final (otomatis nilai GR; ubah bila ada diskon supplier) lalu Approve, atau Reject dengan alasan. Bulk: ubah nominal final lalu Simpan harga final, kemudian Bayar cicilan (nominal bebas) atau Lunasi sisa. PO Closed setelah semua GR lunas atau di-reject dan semua item ber-GR; bila sisa item batal dikirim, klik Tutup PO." : "GR dari API Warehouse otomatis menjadi Purchase. Tanggal kedatangan otomatis dari tanggal terima di sistem Warehouse (API); GR yang sudah punya tanggal kedatangan masuk direct cost (Cost Recap). Item Packaging & Non Food, Asset & Equipment, serta PO branch DC masuk Bulk Order."}</p><span class="err" id="fErr" role="alert"></span>`;
   $("#mBody").innerHTML = h;
 }
 
