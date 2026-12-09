@@ -138,12 +138,15 @@ function homePeriod() {
 }
 function homeCostCalc(batches, data) {
   const set = new Set(batches), lc = s => String(s || "").trim().toLowerCase(), m = new Map();
-  const get = br => { const k = lc(br); if (!m.has(k)) m.set(k, { branch: br, box: 0, direct: 0, indirect: 0, out: 0, ret: 0, waste: 0, tgW: 0, tgBox: 0, avW: 0, avBox: 0 }); return m.get(k); };
+  const get = br => { const k = lc(br); if (!m.has(k)) m.set(k, { branch: br, box: 0, direct: 0, indirect: 0, mw: 0, out: 0, ret: 0, waste: 0, tgW: 0, tgBox: 0, avW: 0, avBox: 0 }); return m.get(k); };
   const boxBB = new Map();
   (data.box || []).forEach(([br, b, q]) => { if (!set.has(b)) return; get(br).box += num(q); boxBB.set(lc(br) + "|" + b, num(q)); });
-  (data.stk || []).forEach(([br, b, o, r, w]) => { if (!set.has(b)) return; const x = get(br); x.out += num(o); x.ret += num(r); x.waste += num(w); });
+  (data.stk || []).forEach(([br, b, o, r, w, ti]) => { if (!set.has(b)) return; const x = get(br); x.out += num(o); x.ret += num(r); x.waste += num(w); x.mw += num(ti); });
+  // direct cost DC: GR Bulk branch DC (sudah datang)
+  let dcDirect = 0;
+  S.txns.forEach(t => { if (t.type === "bill" && t.branch === "DC" && set.has(t.batch) && (!t.whGr || t.arrival)) (t.items || []).forEach(i => { if (rcCol(i.kategori) !== null) dcDirect += num(i.amount); }); });
   // direct & indirect cost: PO Regular batch ini, GR dihitung setelah tanggal kedatangan diisi (sama dengan Cost Recap)
-  S.txns.forEach(t => { if (t.type !== "bill" || kindOf(t) !== "single" || !set.has(t.batch) || (t.whGr && !t.arrival) || !t.branch) return;
+  S.txns.forEach(t => { if (t.type !== "bill" || kindOf(t) !== "single" || !set.has(t.batch) || (t.whGr && !t.arrival) || !t.branch || t.branch === "DC") return;
     const x = get(t.branch); (t.items || []).forEach(i => { const a = num(i.amount); if (rcCol(i.kategori) === null) x.indirect += a; else x.direct += a; }); });
   // target cost/box & avg price dari Cost Recap (batch tanpa isian memakai isian terakhir branch itu), ditimbang jumlah box
   for (const x of m.values()) for (const b of batches) {
@@ -151,14 +154,14 @@ function homeCostCalc(batches, data) {
     const w = bx || (batches.length === 1 ? 1 : 0);
     if (tg && w) { x.tgW += tg * w; x.tgBox += w; } if (av && w) { x.avW += av * w; x.avBox += w; }
   }
-  const fin = x => { x.pakai = x.out - x.ret; x.target = x.tgBox ? x.tgW / x.tgBox : 0; x.avg = x.avBox ? x.avW / x.avBox : 0;
-    x.fcBox = x.box ? x.pakai / x.box : null; x.wsBox = x.box ? x.waste / x.box : null; x.actBox = x.box ? (x.direct + x.indirect) / x.box : null;
+  const fin = x => { x.pakai = x.out - x.ret; x.dTot = x.direct + x.mw; x.target = x.tgBox ? x.tgW / x.tgBox : 0; x.avg = x.avBox ? x.avW / x.avBox : 0;
+    x.fcBox = x.box ? x.pakai / x.box : null; x.wsBox = x.box ? x.waste / x.box : null; x.actBox = x.box ? (x.direct + x.mw + x.indirect) / x.box : null;
     x.pFc = x.fcBox != null && x.avg ? x.fcBox / x.avg : null; x.pCost = x.actBox != null && x.avg ? x.actBox / x.avg : null;
     x.status = x.fcBox == null || !x.target ? "" : x.fcBox > x.target ? "over" : "ok"; return x; };
-  const rows = [...m.values()].map(fin);
-  const T = fin(rows.reduce((t, x) => { ["box", "direct", "indirect", "out", "ret", "waste", "tgW", "tgBox", "avW", "avBox"].forEach(k => t[k] += x[k]); return t; },
-    { branch: "Semua branch", box: 0, direct: 0, indirect: 0, out: 0, ret: 0, waste: 0, tgW: 0, tgBox: 0, avW: 0, avBox: 0 }));
-  return { rows, T, by: br => m.get(lc(br)) };
+  m.delete("dc"); const rows = [...m.values()].map(fin);
+  const T = fin(rows.reduce((t, x) => { ["box", "direct", "indirect", "mw", "out", "ret", "waste", "tgW", "tgBox", "avW", "avBox"].forEach(k => t[k] += x[k]); return t; },
+    { branch: "Semua branch", box: 0, direct: 0, indirect: 0, mw: 0, out: 0, ret: 0, waste: 0, tgW: 0, tgBox: 0, avW: 0, avBox: 0 }));
+  return { rows, T, dcDirect, by: br => m.get(lc(br)) };
 }
 const pctS = v => v == null ? "—" : (v * 100).toLocaleString("id-ID", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%";
 const rpBox = v => v == null ? "—" : rp(Math.round(v));
@@ -254,7 +257,7 @@ function vHomeCost() {
     return `${esc(P.prevLabel)}: ${fm(b)}${Math.abs(d) > 1e-9 ? ` · <span style="color:${(d > 0) === upBad ? "var(--tomato)" : "var(--leaf)"}">${d > 0 ? "▲" : "▼"} ${fm(Math.abs(d))}</span>` : ""}`; };
   const ki = (label, val, sub, cls = "") => `<div class="hd-ki ${cls}"><span>${label}</span><b>${val}</b><small>${sub}</small></div>`;
   const rpR = v => rp(Math.round(v));
-  const rowsAll = C0.rows.filter(r => r.box || r.pakai || r.direct);
+  const rowsAll = C0.rows.filter(r => r.box || r.pakai || r.direct || r.mw);
   const overN = rowsAll.filter(r => r.status === "over").length, okN = rowsAll.filter(r => r.status === "ok").length, naN = rowsAll.length - overN - okN;
   const stCls = X.status === "over" ? "over" : X.status === "ok" ? "ok" : "na";
   const rows = rowsAll.filter(r => !hb || r.branch.toLowerCase() === hb.toLowerCase())
@@ -268,7 +271,8 @@ function vHomeCost() {
       <section class="panel hd-card"><header><h2>Indikator utama · Cost</h2><span class="hint">${esc(P.label)} · ${esc(hb || "semua branch")}</span></header>
         <div class="hc-st ${stCls}"><span>Status</span><b>${X.status === "over" ? "⚠ " : ""}${ST_LBL[X.status]}</b><small>${X.status ? (X.status === "over" ? "Food cost/box di atas target " + rpR(X.fcBox - X.target) : "Sisa " + rpR(X.target - X.fcBox) + "/box dari target") : "butuh box, Out/Return, dan target"}</small></div>
         ${ki("Total box", fmt(X.box), cmp(X.box, Xp && Xp.box, fmt, false))}
-        ${ki("Direct cost", rpR(X.direct), cmp(X.direct, Xp && Xp.direct, v => hdRp(v)))}
+        ${ki("Direct cost", rpR(X.dTot), (X.mw ? "Regular " + hdRp(X.direct) + " · dari Mini Warehouse " + hdRp(X.mw) + " · " : "") + cmp(X.dTot, Xp && Xp.dTot, v => hdRp(v)))}
+        ${!hb ? ki("Direct cost DC", rpR(C0.dcDirect), "pembelian Bulk DC (CK Bumbu) · " + cmp(C0.dcDirect, P.prev.length ? Cp.dcDirect : null, v => hdRp(v))) : ""}
         ${ki("Pemakaian", rpR(X.pakai), "Out − Return · " + cmp(X.pakai, Xp && Xp.pakai, v => hdRp(v)))}
         ${ki("Target cost/box", X.target ? rpR(X.target) : "—", X.target ? "dari Cost Recap" : "isi di Cost Recap")}
         ${ki("Food cost/box", rpBox(X.fcBox), cmp(X.fcBox, Xp && Xp.fcBox, rpR), X.status === "over" ? "bad" : "")}
@@ -293,9 +297,9 @@ function vHomeCost() {
   </div>
   <section class="panel hd-card" style="margin-top:14px"><header><h2>Per branch · ${esc(P.label)}</h2><span class="hint">urut: Over Budget dulu · klik baris untuk filter branch</span></header>
     ${rows.length ? `<div class="tw"><table class="hc-tbl"><thead><tr><th>Branch</th><th class="n">Total box</th><th class="n">Direct cost</th><th class="n">Pemakaian</th><th class="n">Target cost/box</th><th class="n">Food cost/box</th><th class="n">% Food cost</th><th class="n">Actual cost/box</th><th class="n">% Cost</th><th class="n">Waste/box</th><th>Status</th></tr></thead><tbody>
-      ${rows.map(r => `<tr class="${r.status === "over" ? "hc-over" : ""}" data-hbranch="${esc(r.branch)}" style="cursor:pointer"><td>${esc(r.branch)}</td><td class="n">${fmt(r.box)}</td><td class="n">${fmt(Math.round(r.direct))}</td><td class="n">${fmt(Math.round(r.pakai))}</td><td class="n">${r.target ? fmt(Math.round(r.target)) : "—"}</td><td class="n"><b>${r.fcBox == null ? "—" : fmt(Math.round(r.fcBox))}</b></td><td class="n">${pctS(r.pFc)}</td><td class="n">${r.actBox == null ? "—" : fmt(Math.round(r.actBox))}</td><td class="n">${pctS(r.pCost)}</td><td class="n">${r.wsBox == null ? "—" : fmt(Math.round(r.wsBox))}</td>
+      ${rows.map(r => `<tr class="${r.status === "over" ? "hc-over" : ""}" data-hbranch="${esc(r.branch)}" style="cursor:pointer"><td>${esc(r.branch)}</td><td class="n">${fmt(r.box)}</td><td class="n" title="${r.mw ? "Regular " + fmt(Math.round(r.direct)) + " + dari Mini Warehouse " + fmt(Math.round(r.mw)) : ""}">${fmt(Math.round(r.dTot))}</td><td class="n">${fmt(Math.round(r.pakai))}</td><td class="n">${r.target ? fmt(Math.round(r.target)) : "—"}</td><td class="n"><b>${r.fcBox == null ? "—" : fmt(Math.round(r.fcBox))}</b></td><td class="n">${pctS(r.pFc)}</td><td class="n">${r.actBox == null ? "—" : fmt(Math.round(r.actBox))}</td><td class="n">${pctS(r.pCost)}</td><td class="n">${r.wsBox == null ? "—" : fmt(Math.round(r.wsBox))}</td>
         <td>${r.status ? `<span class="hc-pill ${r.status}">${ST_LBL[r.status]}</span>` : '<span class="muted" title="Butuh box, Out/Return, dan target">Belum lengkap</span>'}</td></tr>`).join("")}</tbody></table></div>` : '<div class="empty">Belum ada data biaya di periode ini.</div>'}
-    <p class="hint" style="padding:0 16px 12px">Food cost/box = (Out − Return) ÷ box HG. Actual cost/box = (direct + indirect cost PO Regular) ÷ box, sama dengan Cost Recap. % Food cost dan % Cost dibagi avg price; target dan avg price dari Cost Recap (batch yang belum diisi memakai isian terakhir branch itu). Over Budget = food cost/box di atas target cost/box.${P.per === "month" ? " Per bulan = gabungan batch yang mulai di bulan itu (" + P.batches.map(bLabel).join(", ") + "); target dan avg price ditimbang jumlah box." : ""}${data.err ? " ⚠ " + esc(data.err) : ""}</p></section>`;
+    <p class="hint" style="padding:0 16px 12px">Food cost/box = (Out − Return) ÷ box HG. Direct cost branch = GR Regular + kiriman dari Mini Warehouse. Actual cost/box = (direct + indirect cost) ÷ box. % Food cost dan % Cost dibagi avg price; target dan avg price dari Cost Recap (batch yang belum diisi memakai isian terakhir branch itu). Over Budget = food cost/box di atas target cost/box.${P.per === "month" ? " Per bulan = gabungan batch yang mulai di bulan itu (" + P.batches.map(bLabel).join(", ") + "); target dan avg price ditimbang jumlah box." : ""}${data.err ? " ⚠ " + esc(data.err) : ""}</p></section>`;
   return h;
 }
 

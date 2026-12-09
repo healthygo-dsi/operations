@@ -89,7 +89,7 @@
   const PERM_COL = { dashboard: "perm_dashboard", pembelian: "perm_purchase", detail: "perm_purchase_detail", pembayaran: "perm_payment",
     stokawal: "perm_stock_prev", stokberjalan: "perm_stock_current", recap: "perm_cost_recap",
     b_dashboard: "perm_bulk_dashboard", b_pembelian: "perm_bulk_purchase", b_detail: "perm_bulk_purchase_detail", b_pembayaran: "perm_bulk_payment", b_stok: "perm_bulk_stock", home: "perm_main_dashboard",
-    s_in: "perm_stk_in", s_out: "perm_stk_out", s_return: "perm_stk_return", s_waste: "perm_stk_waste", s_fix: "perm_stk_fix", s_cost: "perm_stk_cost", s_opname: "perm_stk_opname", s_card: "perm_stk_card" };
+    s_in: "perm_stk_in", s_out: "perm_stk_out", s_return: "perm_stk_return", s_waste: "perm_stk_waste", s_fix: "perm_stk_fix", s_cost: "perm_stk_cost", s_opname: "perm_stk_opname", s_card: "perm_stk_card", s_tf: "perm_stk_tf", s_resep: "perm_stk_resep" };
   const groupBy = (rows, k) => { const m = new Map(); for (const r of rows) { const g = m.get(r[k]); if (g) g.push(r); else m.set(r[k], [r]); } return m; };
   const one = (rows, pk, fn) => new Map(rows.map(r => [r[pk], fn(r)]));
 
@@ -319,6 +319,16 @@
     async stockSo(branch, from, to) { return (await q(sb.rpc("hg_stock_so", { p_branch: branch || "", p_from: from, p_to: to }))) || []; },
     async stockMovement(branch, from, to, limit, offset) { return (await q(sb.rpc("hg_stock_movement", { p_branch: branch || "", p_from: from, p_to: to, p_limit: limit || 5000, p_offset: offset || 0 }))) || []; },
     async stockOpname(branch, from, to) { return (await q(sb.rpc("hg_stock_opname", { p_branch: branch || "", p_from: from, p_to: to }))) || []; },
+    async recipes() {
+      const [r, it] = await Promise.all([q(sb.from("recipes").select("*").order("product")), q(sb.from("recipe_items").select("*"))]);
+      return (r || []).map(x => ({ ...x, items: (it || []).filter(i => i.recipe_id === x.id).sort((a, b) => a.item.localeCompare(b.item)) }));
+    },
+    async recipeSave(p) { return q(sb.rpc("hg_recipe_save", { p })); },
+    async recipeDelete(id) { return q(sb.rpc("hg_recipe_delete", { p_id: id })); },
+    async tfPage(o) { return q(sb.rpc("hg_tf_page", { p_loc: o.loc || "", p_status: o.status || "", p_from: o.from || null, p_to: o.to || null, p_limit: o.limit || 50, p_offset: o.offset || 0 })); },
+    async tfSave(p) { return q(sb.rpc("hg_tf_save", { p })); },
+    async tfReceive(id, date, items) { return q(sb.rpc("hg_tf_receive", { p_id: id, p_date: date, p_items: items })); },
+    async tfDelete(id) { return q(sb.rpc("hg_tf_delete", { p_id: id })); },
     async stockCard(branch, item) { return (await q(sb.rpc("hg_stock_card", { p_branch: branch, p_item: item }))) || []; },
     async settingGet(key) { const r = await q(sb.from("app_settings").select("value").eq("key", key)); return r && r[0] ? r[0].value : ""; },
     async settingSet(key, value) { return q(sb.from("app_settings").upsert({ key, value }, { onConflict: "key" }).select("key")); },

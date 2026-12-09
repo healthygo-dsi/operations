@@ -28,6 +28,7 @@ function vReport() {
       <span class="row" style="gap:6px"><label for="rpMenu" class="muted">Menu</label><select id="rpMenu">${rpMenus().map(k => opt(k, RP_MENUS[k], r.menu)).join("")}</select></span>
       <span class="row" style="gap:6px"><label for="rpSub" class="muted">Sub menu</label><select id="rpSub">${Object.entries(RP_SUBS[r.menu]).map(([k, l]) => opt(k, l, r.sub)).join("")}</select></span>
       ${isUser ? "" : `<span class="row" style="gap:6px"><label for="rpBranch" class="muted">Branch</label><select id="rpBranch">${branchOptsHtml(S.branch, "Semua branch")}</select></span>`}
+      ${r.menu === "stok" && S.branch !== "DC" ? `<span class="row" style="gap:6px"><label for="stkSite" class="muted">Lokasi</label>${stkSiteSel()}</span>` : ""}
       <span class="row" style="gap:6px"><label for="rpFrom" class="muted">Dari tanggal</label><input type="date" id="rpFrom" value="${esc(r.from)}"></span>
       <span class="row" style="gap:6px"><label for="rpTo" class="muted">Sampai</label><input type="date" id="rpTo" value="${esc(r.to)}"></span>
       ${r.from || r.to ? '<button class="btn sm" id="rpClear">Kosongkan tanggal</button>' : ""}
@@ -91,23 +92,23 @@ function reportData() {
 
 /* ---- Stok › Movement Stok: Excel 5 sheet (SO, In, Out, Return, Waste); pratinjau = sheet SO ---- */
 const SO_COLS = [["Branch", "text", 14], ["Item", "text", 30], ["Kategori", "text", 14], ["Jenis", "text", 12], ["Satuan", "text", 9], ["Saldo awal qty", "num", 12], ["Saldo awal Rp", "money", 14],
-  ["Qty in", "num", 10], ["Rp in", "money", 14], ["Qty out", "num", 10], ["Rp out", "money", 14], ["Qty return", "num", 10], ["Rp return", "money", 14], ["Qty waste", "num", 10], ["Rp waste", "money", 12],
+  ["Qty in", "num", 10], ["Rp in", "money", 14], ["Qty out", "num", 10], ["Rp out", "money", 14], ["Qty return", "num", 10], ["Rp return", "money", 14], ["Qty kirim", "num", 10], ["Rp kirim", "money", 12], ["Qty waste", "num", 10], ["Rp waste", "money", 12],
   ["Sisa qty", "num", 12], ["Sisa Rp", "money", 14], ["Harga rata-rata", "money", 14], ["Status", "text", 10]];
 function stokRange(r) {
   if (r.from && r.to) return [r.from, r.to];
   const [f, t] = monthRange(period()); return [r.from || f, r.to || (r.from && r.from > t ? r.from : t)];
 }
-const soRow = x => { const [br, item, cat, grp, uom, awq, awa, iq, ia, oq, oa, rq, ra, wq, wa] = x, sq = num(awq) + num(iq) - num(oq) + num(rq), sa = num(awa) + num(ia) - num(oa) + num(ra), R = Math.round;
-  return [br, item, cat, grp, uom, num(awq), R(awa), num(iq), R(ia), num(oq), R(oa), num(rq), R(ra), num(wq), R(wa), Math.round(sq * 1000) / 1000, R(sa), sq > 1e-6 ? R(sa / sq) : "", sq > 1e-6 ? "Ada" : sq < -1e-6 ? "Minus" : "Habis"]; };
+const soRow = x => { const [br, item, cat, grp, uom, awq, awa, iq, ia, oq, oa, rq, ra, wq, wa, tq, ta] = x, sq = num(awq) + num(iq) - num(oq) + num(rq) - num(tq), sa = num(awa) + num(ia) - num(oa) + num(ra) - num(ta), R = Math.round;
+  return [br, item, cat, grp, uom, num(awq), R(awa), num(iq), R(ia), num(oq), R(oa), num(rq), R(ra), num(tq), R(num(ta)), num(wq), R(wa), Math.round(sq * 1000) / 1000, R(sa), sq > 1e-6 ? R(sa / sq) : "", sq > 1e-6 ? "Ada" : sq < -1e-6 ? "Minus" : "Habis"]; };
 function stokMoveData(r, title) {
-  const [from, to] = stokRange(r), key = JSON.stringify([from, to, S.branch]);
+  const [from, to] = stokRange(r), loc = stkLoc(), key = JSON.stringify([from, to, loc]);
   let rows = [];
   if (S.rpSo && S.rpSo.key === key) rows = S.rpSo.rows.map(soRow);
-  else if (S.rpSoLoading !== key && S.db.stockSo) { S.rpSoLoading = key; S.db.stockSo(S.branch, from, to).then(x => { S.rpSo = { key, rows: x }; }).catch(e => { S.rpSo = { key, rows: [] }; toast(e.message || String(e)); }).finally(() => { S.rpSoLoading = ""; render(); }); }
-  return { title: title + " · sheet SO", cols: SO_COLS, rows, loading: !!S.rpSoLoading, note: `${S.branch || "Semua branch"} · tanggal kejadian ${fmtDate(from)} – ${fmtDate(to)}${r.from && r.to ? "" : " (tanggal kosong = bulan berjalan)"} · Excel berisi sheet SO, In, Out, Return, Waste` };
+  else if (S.rpSoLoading !== key && S.db.stockSo) { S.rpSoLoading = key; S.db.stockSo(loc, from, to).then(x => { S.rpSo = { key, rows: x }; }).catch(e => { S.rpSo = { key, rows: [] }; toast(e.message || String(e)); }).finally(() => { S.rpSoLoading = ""; render(); }); }
+  return { title: title + " · sheet SO", cols: SO_COLS, rows, loading: !!S.rpSoLoading, note: `${stkLocLabel(loc)} · tanggal kejadian ${fmtDate(from)} – ${fmtDate(to)}${r.from && r.to ? "" : " (tanggal kosong = bulan berjalan)"} · Excel berisi sheet SO, In, Out, Return, Waste, Transfer` };
 }
 async function downloadStokMove(btn) {
-  const r = rpState(), [from, to] = stokRange(r), br = S.branch;
+  const r = rpState(), [from, to] = stokRange(r), br = stkLoc();
   btn.disabled = true; const lbl = btn.textContent; btn.textContent = "Menyiapkan…";
   try {
     const so = await S.db.stockSo(br, from, to); let mv = [], off = 0;
@@ -117,10 +118,12 @@ async function downloadStokMove(btn) {
     const inRows = by("in").map(x => { const [gr, po] = String(x[3] || "").split(" · "); return [x[1], x[0], bFull(x[4]) || x[4], gr || "", po || "", x[6], x[7], x[8], x[9], num(x[10]), R(num(x[11])), R(num(x[12])), x[13] ? "OK" : "Tanpa harga"]; });
     const txCols = menu => [["Tanggal", "date", 12], ...(menu ? [["Tanggal menu", "date", 12]] : []), ["Branch", "text", 14], ["Batch", "text", 10], ["Item", "text", 30], ["Kategori", "text", 14], ["Jenis", "text", 12], ["Satuan", "text", 9], ["Qty", "num", 10], ["Harga", "money", 12], ["Total Rp", "money", 14], ["Keterangan", "text", 24], ["Oleh", "text", 14]];
     const txRows = (k, menu) => by(k).map(x => [x[1], ...(menu ? [x[5] || ""] : []), x[0], bFull(x[4]) || x[4], x[6], x[7], x[8], x[9], num(x[10]), R(num(x[11])), R(num(x[12])), x[14] || "", x[15] || ""]);
-    const fname = ("HealthyGo_MovementStok" + (br ? "_" + br : "") + "_" + from + "_sd_" + to).replace(/\s+/g, "") + ".xlsx";
+    const tfCols = [["Tanggal", "date", 12], ["Lokasi", "text", 16], ["Jenis", "text", 14], ["No transfer", "text", 16], ["Dari / ke", "text", 16], ["Batch", "text", 10], ["Item", "text", 30], ["Kategori", "text", 14], ["Satuan", "text", 9], ["Qty", "num", 10], ["Harga", "money", 12], ["Total Rp", "money", 14], ["Keterangan", "text", 24], ["Oleh", "text", 14]];
+    const tfRows = mv.filter(x => x[2] === "tin" || x[2] === "tout").map(x => [x[1], x[0], x[2] === "tin" ? "Transfer masuk" : "Transfer keluar", x[16] || "", x[17] || "", bFull(x[4]) || x[4], x[6], x[7], x[9], num(x[10]), R(num(x[11])), R(num(x[12])), x[14] || "", x[15] || ""]);
+    const fname = ("HealthyGo_MovementStok" + (br === "@mw" ? "_MiniWarehouse" : br ? "_" + br : "") + "_" + from + "_sd_" + to).replace(/\s+/g, "") + ".xlsx";
     saveXlsx(fname, buildXlsxBook([{ name: "SO", cols: SO_COLS, rows: so.map(soRow) }, { name: "In", cols: inCols, rows: inRows },
-      { name: "Out", cols: txCols(true), rows: txRows("out", true) }, { name: "Return", cols: txCols(true), rows: txRows("return", true) }, { name: "Waste", cols: txCols(false), rows: txRows("waste", false) }]));
-    toast(`Movement Stok diunduh: SO ${fmt(so.length)} · In ${fmt(inRows.length)} · Out ${fmt(by("out").length)} · Return ${fmt(by("return").length)} · Waste ${fmt(by("waste").length)} baris.`);
+      { name: "Out", cols: txCols(true), rows: txRows("out", true) }, { name: "Return", cols: txCols(true), rows: txRows("return", true) }, { name: "Waste", cols: txCols(false), rows: txRows("waste", false) }, { name: "Transfer", cols: tfCols, rows: tfRows }]));
+    toast(`Movement Stok diunduh: SO ${fmt(so.length)} · In ${fmt(inRows.length)} · Out ${fmt(by("out").length)} · Return ${fmt(by("return").length)} · Waste ${fmt(by("waste").length)} · Transfer ${fmt(tfRows.length)} baris.`);
   } catch (e) { toast(e.message || String(e)); }
   btn.disabled = false; btn.textContent = lbl;
 }

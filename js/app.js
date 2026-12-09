@@ -49,7 +49,7 @@ const TYPES = {
 };
 const VIEWS = { home: "Main Dashboard", dashboard: "Dashboard", pembelian: "Purchase", detail: "Purchase Detail", pembayaran: "Payment", stokawal: "Stock Awal", stokberjalan: "Stock Akhir", recap: "Cost Recap",
   b_dashboard: "Dashboard", b_pembelian: "Purchase", b_detail: "Purchase Detail", b_pembayaran: "Payment", b_stok: "Update Stock", report: "Laporan", akun: "Users", setting: "Settings",
-  s_in: "Stok In", s_out: "Out", s_return: "Return", s_waste: "Waste", s_fix: "Padanan Item", s_cost: "Food Cost", s_opname: "Stok Opname", s_card: "Kartu Stok" };
+  s_in: "Stok In", s_out: "Out", s_return: "Return", s_waste: "Waste", s_fix: "Padanan Item", s_cost: "Food Cost", s_opname: "Stok Opname", s_card: "Kartu Stok", s_tf: "Transfer Stok", s_resep: "Resep" };
 const XVIEWS = {};   // view tambahan (diisi stock.js)
 const viewKind = v => String(v || "").startsWith("b_") ? "bulk" : "single";
 const viewTitle = () => (VIEWS[S.view] ? (["akun", "setting", "report"].includes(S.view) ? "Administrator · " : S.view === "home" ? "" : String(S.view).startsWith("s_") ? "Stok · " : (viewKind(S.view) === "bulk" ? "Bulk Order · " : "Regular Order · ")) + VIEWS[S.view] : "") + (S.branch && S.view !== "home" ? " · " + S.branch : "");
