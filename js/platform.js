@@ -19,8 +19,14 @@
     window.claude = { use: async () => null };
     return;
   }
+  // bisnis aktif (HG / BK / ALL). Dikirim ke database lewat header x-bisnis; ganti bisnis = muat ulang halaman.
+  const BIS_LIST = ["HG", "BK"];
+  let BIS = "HG"; try { const v = sessionStorage.getItem("hg_bisnis"); if (v && (BIS_LIST.includes(v) || v === "ALL")) BIS = v; } catch { }
+  window.HG_BISNIS = { cur: BIS, list: BIS_LIST, set(v) { try { sessionStorage.setItem("hg_bisnis", v); } catch { } location.reload(); } };
+  const bisOk = row => BIS === "ALL" || !row || typeof row.bisnis !== "string" || row.bisnis === BIS;
   const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
-    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+    global: { headers: { "x-bisnis": BIS } }
   });
   const siteUrl = () => location.origin + location.pathname;
   // Login dengan username: di Supabase Auth disimpan sebagai <username>@hg.local (tidak pernah dikirimi email).
@@ -54,7 +60,7 @@
     const items = rs.map(r => ({ desc: r.item_name, acct: r.account_code, cat: r.cost_center, kategori: r.category, sku: r.sku, uom: r.uom,
       qty: N(r.qty), price: N(r.price), amount: N(r.amount), qtyBuy: N(r.qty_buy), uomBuy: r.uom_buy, conv: N(r.conversion) || 1, priceBuy: N(r.price_buy) }));
     const d = { type: "bill", no: h.po_no, date: h.po_date, branch: h.branch, batch: h.batch, contactId: E(h.vendor_id), contactName: h.vendor_name,
-      memo: h.memo, total: N(h.po_total), due: E(h.due_date), payType: h.payment_type || "Full Payment", kind: h.order_kind || "single", orderType: h.order_type || "", whPo: h.wh_po_no || "", whGr: h.wh_gr_no || "", arrival: E(h.arrival_date), final: h.final_amount == null ? null : N(h.final_amount), bill: h.bill_amount == null ? null : N(h.bill_amount), rejected: !!h.pay_rejected, payNote: h.pay_note || "", items, createdAt: h.created_at, createdBy: h.created_by };
+      memo: h.memo, total: N(h.po_total), due: E(h.due_date), payType: h.payment_type || "Full Payment", kind: h.order_kind || "single", orderType: h.order_type || "", whPo: h.wh_po_no || "", whGr: h.wh_gr_no || "", bisnis: h.bisnis || "HG", arrival: E(h.arrival_date), final: h.final_amount == null ? null : N(h.final_amount), bill: h.bill_amount == null ? null : N(h.bill_amount), rejected: !!h.pay_rejected, payNote: h.pay_note || "", items, createdAt: h.created_at, createdBy: h.created_by };
     if (h.paid_direct) Object.assign(d, { paidDirect: true, payFrom: h.payment_method, payType: h.payment_type || "Full Payment", due: "" });
     d.lines = items.map(i => ({ acct: i.acct, debit: i.amount, credit: 0,
       memo: i.cat + " · " + (i.kategori ? i.kategori + " · " : "") + i.desc + " " + fq(i.qtyBuy) + " " + i.uomBuy + (i.uomBuy && i.uomBuy !== i.uom ? " (" + fq(i.qty) + " " + i.uom + ")" : "") }));
@@ -73,7 +79,7 @@
   function payFromRow(r) {
     const amt = N(r.amount);
     return { type: "billpay", no: r.pay_no, date: r.pay_date, branch: r.branch, batch: r.batch, refId: r.purchase_id, refNo: r.po_no,
-      contactId: E(r.vendor_id), contactName: r.vendor_name, payType: r.payment_type, kind: r.order_kind || "single", total: amt, memo: r.memo, createdAt: r.created_at, createdBy: r.created_by,
+      contactId: E(r.vendor_id), contactName: r.vendor_name, payType: r.payment_type, kind: r.order_kind || "single", bisnis: r.bisnis || "HG", total: amt, memo: r.memo, createdAt: r.created_at, createdBy: r.created_by,
       lines: [{ acct: AP, debit: amt, credit: 0, memo: "Pelunasan " + r.po_no }, { acct: r.account_code, debit: 0, credit: amt, memo: "" }] };
   }
   function payToRow(id, d) {
@@ -124,7 +130,7 @@
     stock: {
       tables: [{ t: "stock_counts", pk: "id", key: "stock_id", branch: true }],
       build: r => { const m = new Map(); for (const [id, rs] of groupBy(r.stock_counts, "stock_id")) { rs.sort((a, b) => a.line_no - b.line_no); const h = rs[0];
-        m.set(id, { branch: h.branch, batch: h.batch, kind: h.order_kind || "single", updatedAt: rs.reduce((x, y) => x > y.updated_at ? x : y.updated_at, ""), items: rs.map(x => ({ name: x.item_name, uom: x.uom,
+        m.set(id, { branch: h.branch, batch: h.batch, kind: h.order_kind || "single", bisnis: h.bisnis || "HG", updatedAt: rs.reduce((x, y) => x > y.updated_at ? x : y.updated_at, ""), items: rs.map(x => ({ name: x.item_name, uom: x.uom,
           kategori: x.category, sku: x.sku, prevQty: N(x.prev_qty), buyQty: N(x.buy_qty), curQty: x.cur_qty === null ? "" : N(x.cur_qty), usedQty: x.used_qty === null ? "" : N(x.used_qty), price: N(x.price) })) }); } return m; },
       write: (id, d) => q(sb.rpc("hg_save_stock", { p_stock_id: id, p_rows: (d.items || []).map((i, n) => ({ line_no: n + 1, branch: d.branch, batch: d.batch,
         category: i.kategori || "", sku: i.sku || "", item_name: i.name || "", uom: i.uom || "", prev_qty: N(i.prevQty), buy_qty: N(i.buyQty), cur_qty: NN(i.curQty),
@@ -134,7 +140,7 @@
     recap: {
       tables: [{ t: "cost_recaps", pk: "id", key: "id", branch: true }],
       build: r => one(r.cost_recaps, "id", x => { const targets = {}; for (const [k, c] of Object.entries(RECAP_T)) if (x[c] !== null && x[c] !== undefined) targets[k] = N(x[c]);
-        return { branch: x.branch, batch: x.batch, start: E(x.start_date), porsi: x.total_portions === null ? "" : N(x.total_portions), avgPrice: x.avg_price === null ? "" : N(x.avg_price),
+        return { branch: x.branch, batch: x.batch, bisnis: x.bisnis || "HG", start: E(x.start_date), porsi: x.total_portions === null ? "" : N(x.total_portions), avgPrice: x.avg_price === null ? "" : N(x.avg_price),
           foodCost: x.food_cost === null ? "" : N(x.food_cost), targets, updatedAt: x.updated_at }; }),
       write: (id, d) => { const row = { id, branch: d.branch, batch: d.batch, start_date: d.start || null, total_portions: NN(d.porsi), avg_price: NN(d.avgPrice), food_cost: NN(d.foodCost) };
         for (const [k, c] of Object.entries(RECAP_T)) row[c] = NN((d.targets || {})[k]); return upsertOne("cost_recaps", row, "id"); },
@@ -164,8 +170,8 @@
     },
     branches: {
       tables: [{ t: "branches", pk: "id", key: "id" }],
-      build: r => one(r.branches, "id", b => ({ name: b.name, active: b.active, order: b.sort_order })),
-      write: (id, d) => upsertOne("branches", { id, name: d.name, active: d.active !== false, sort_order: d.order ?? 999 }, "id"),
+      build: r => one(r.branches, "id", b => ({ name: b.name, active: b.active, order: b.sort_order, bisnis: Array.isArray(b.bisnis) && b.bisnis.length ? b.bisnis : ["HG"] })),
+      write: (id, d) => upsertOne("branches", { id, name: d.name, active: d.active !== false, sort_order: d.order ?? 999, bisnis: Array.isArray(d.bisnis) && d.bisnis.length ? d.bisnis : ["HG"] }, "id"),
       remove: id => delWhere("branches", "id", id)
     },
     batches: {   // master batch: satu dokumen per minggu
@@ -247,7 +253,7 @@
         const tb = s.tables.find(x => x.t === table), m = rows[table];
         if (p.eventType === "DELETE") { if (p.old && m.delete(p.old[tb.pk])) emit(); return; }
         const row = p.new || {};
-        const ok = tableFilters(tb, filters).every(([col, v]) => row[col] === v);
+        const ok = bisOk(row) && tableFilters(tb, filters).every(([col, v]) => row[col] === v);
         if (ok) m.set(row[tb.pk], row); else m.delete(row[tb.pk]);
         emit();
       }
@@ -313,7 +319,7 @@
     async itemMapSet(api, item) { return q(sb.rpc("hg_item_map_set", { p_api: api, p_item: item || "" })); },
     async itemMapList() { return (await q(sb.from("item_map").select("*").order("api_name"))) || []; },
     async stockBatchSum(branch) { return (await q(sb.rpc("hg_stock_batch_sum", { p_branch: branch || "" }))) || []; },
-    async boxBatch(branch) { return (await q(sb.rpc("hg_box_batch", { p_branch: branch || "", p_bisnis: "HG" }))) || {}; },
+    async boxBatch(branch) { const m = /^(BK|GT) (.*)$/.exec(branch || ""); return (await q(sb.rpc("hg_box_batch", { p_branch: m ? m[2] : branch || "", p_bisnis: m ? m[1] : (BIS === "ALL" ? "HG" : BIS) }))) || {}; },
     async stockItems(branch, batch) { return (await q(sb.rpc("hg_stock_items", { p_branch: branch || "", p_batch: batch }))) || []; },
     async homeCost(batches) { return (await q(sb.rpc("hg_home_cost", { p_batches: batches }))) || { stk: [], box: [] }; },
     async stockSo(branch, from, to) { return (await q(sb.rpc("hg_stock_so", { p_branch: branch || "", p_from: from, p_to: to }))) || []; },
@@ -379,13 +385,23 @@
     el.innerHTML = card(html); el.hidden = false; return el;
   }
   const say = m => { const e = document.getElementById("hgLoginMsg"); if (e) e.textContent = m; };
+  // kolom password dengan ikon mata (lihat / sembunyikan)
+  const EYE = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const EYE_OFF = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.9 10.9 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7c1.7 0 3.2-.5 4.5-1.2"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>';
+  const pwField = (id, ph, ac, extra = "") => '<span class="pw-wrap" style="position:relative;display:block"><input id="' + id + '" type="password" placeholder="' + ph + '" autocomplete="' + ac + '" required ' + extra + ' style="width:100%;padding-right:40px;box-sizing:border-box">'
+    + '<button type="button" class="pw-eye" data-pweye="' + id + '" aria-label="Tampilkan password" title="Tampilkan password" style="position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:transparent;cursor:pointer;color:var(--muted,#567);padding:4px;display:flex">' + EYE + '</button></span>';
+  document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-pweye]"); if (!b) return; e.preventDefault();
+    const i = document.getElementById(b.dataset.pweye); if (!i) return; const show = i.type === "password"; i.type = show ? "text" : "password";
+    b.innerHTML = show ? EYE_OFF : EYE; b.setAttribute("aria-label", show ? "Sembunyikan password" : "Tampilkan password"); b.title = b.getAttribute("aria-label"); i.focus(); });
   function loginOverlay(msg) {
+    if (BIS !== "HG") { try { sessionStorage.setItem("hg_bisnis", "HG"); } catch { } location.reload(); return; }   // login baru selalu mulai di HealthyGo
     const el = overlay('<form id="hgPwForm" style="display:flex;flex-direction:column;gap:8px;text-align:left">'
       + '<input id="hgUserIn" type="text" placeholder="Username" autocomplete="username" autocapitalize="none" spellcheck="false" required>'
-      + '<input id="hgPw" type="password" placeholder="Password" autocomplete="current-password" required>'
+      + pwField("hgPw", "Password", "current-password")
       + '<button class="btn pri" type="submit" style="justify-content:center;padding:10px">Masuk</button>'
       + '<span style="font-size:12.5px;color:var(--muted,#567);text-align:center">Lupa password? Minta administrator menggantinya di menu Users.</span></form>');
-    say(msg || "Masuk dengan username dan password dari administrator.");
+    let idleMsg = ""; try { if (localStorage.getItem("hg_idleOut")) { idleMsg = "Sesi berakhir karena tidak ada aktivitas 30 menit. Silakan masuk lagi."; localStorage.removeItem("hg_idleOut"); } } catch { }
+    say(msg || idleMsg || "Masuk dengan username dan password dari administrator.");
     el.querySelector("#hgPwForm").onsubmit = async e => {
       e.preventDefault(); say("Memeriksa…");
       const { error } = await sb.auth.signInWithPassword({ email: toEmail(el.querySelector("#hgUserIn").value), password: el.querySelector("#hgPw").value });
@@ -394,8 +410,8 @@
   }
   function changePasswordOverlay() {
     const el = overlay('<form id="hgChPw" style="display:flex;flex-direction:column;gap:8px;text-align:left">'
-      + '<input id="hgPw1" type="password" placeholder="Password baru (min. 6 karakter)" autocomplete="new-password" required minlength="6">'
-      + '<input id="hgPw2" type="password" placeholder="Ulangi password baru" autocomplete="new-password" required>'
+      + pwField("hgPw1", "Password baru (min. 6 karakter)", "new-password", 'minlength="6"')
+      + pwField("hgPw2", "Ulangi password baru", "new-password")
       + '<button class="btn pri" type="submit" style="justify-content:center;padding:10px">Simpan password</button>'
       + '<button class="btn" type="button" id="hgChCancel" style="justify-content:center;padding:10px">Batal</button></form>');
     say("Ganti password akun Anda.");
@@ -412,8 +428,8 @@
   }
   function newPasswordOverlay(session) {
     const el = overlay('<form id="hgNewPw" style="display:flex;flex-direction:column;gap:8px;text-align:left">'
-      + '<input id="hgPw1" type="password" placeholder="Password baru (min. 6 karakter)" autocomplete="new-password" required minlength="6">'
-      + '<input id="hgPw2" type="password" placeholder="Ulangi password baru" autocomplete="new-password" required>'
+      + pwField("hgPw1", "Password baru (min. 6 karakter)", "new-password", 'minlength="6"')
+      + pwField("hgPw2", "Ulangi password baru", "new-password")
       + '<button class="btn pri" type="submit" style="justify-content:center;padding:10px">Simpan password</button></form>');
     say("Buat password baru untuk " + ((session && session.user && session.user.email) || "akun Anda") + ".");
     el.querySelector("#hgNewPw").onsubmit = async e => {
@@ -428,10 +444,52 @@
   }
 
 
+  /* ---- sesi berakhir otomatis: 30 menit tanpa aktivitas (semua tab dihitung bersama) ---- */
+  const IDLE_MS = 30 * 60e3, WARN_MS = 2 * 60e3, LS_ACT = "hg_lastAct";
+  let idleExempt = false, idleWarnEl = null, idleLastWrite = 0, idleOutGoing = false;
+  const lastAct = () => { try { return +localStorage.getItem(LS_ACT) || 0; } catch { return 0; } };
+  const markAct = force => { const n = Date.now(); if (!force && n - idleLastWrite < 10e3) return; idleLastWrite = n; try { localStorage.setItem(LS_ACT, String(n)); } catch { } };
+  const tvOn = () => document.body.classList.contains("tv");
+  function idleHideWarn() { if (idleWarnEl) { idleWarnEl.remove(); idleWarnEl = null; } }
+  function idleShowWarn(left) {
+    if (!idleWarnEl) {
+      idleWarnEl = document.createElement("div"); idleWarnEl.id = "hgIdleWarn"; idleWarnEl.setAttribute("role", "alertdialog");
+      idleWarnEl.setAttribute("style", "position:fixed;inset:0;z-index:120;display:grid;place-items:center;background:rgba(10,30,20,.45)");
+      idleWarnEl.innerHTML = '<div style="background:#fff;border-radius:14px;padding:22px 24px;max-width:360px;text-align:center;box-shadow:0 20px 50px rgba(0,0,0,.3)"><h3 style="margin:0 0 8px">Sesi akan berakhir</h3>'
+        + '<p style="margin:0 0 14px;color:#567">Tidak ada aktivitas hampir 30 menit. Anda akan keluar otomatis dalam <b id="hgIdleLeft"></b>.</p>'
+        + '<button class="btn pri" id="hgIdleStay" style="justify-content:center;width:100%;padding:10px">Tetap masuk</button></div>';
+      document.body.appendChild(idleWarnEl);
+      idleWarnEl.querySelector("#hgIdleStay").onclick = () => { markAct(true); idleHideWarn(); };
+    }
+    const s = Math.max(0, Math.ceil(left / 1000)); idleWarnEl.querySelector("#hgIdleLeft").textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  }
+  async function idleLogout() {
+    if (idleOutGoing) return; idleOutGoing = true; idleHideWarn();
+    try { localStorage.setItem("hg_idleOut", "1"); localStorage.removeItem(LS_ACT); } catch { }
+    try { await sb.auth.signOut({ scope: "local" }); } catch { }
+    location.replace(siteUrl());
+  }
+  function idleTick() {
+    if (!current || idleOutGoing) return;
+    if (idleExempt || tvOn()) { markAct(); idleHideWarn(); return; }
+    const idle = Date.now() - lastAct();
+    if (idle >= IDLE_MS) return idleLogout();
+    if (idle >= IDLE_MS - WARN_MS) idleShowWarn(IDLE_MS - idle); else idleHideWarn();
+  }
+  ["pointerdown", "keydown", "wheel", "touchstart", "mousemove", "scroll"].forEach(ev => window.addEventListener(ev, () => { if (current && !idleWarnEl) markAct(); }, { passive: true, capture: true }));
+  window.addEventListener("storage", e => { if (e.key === LS_ACT && idleWarnEl && Date.now() - lastAct() < IDLE_MS - WARN_MS) idleHideWarn(); });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") idleTick(); });
+  window.addEventListener("focus", idleTick);
+  setInterval(idleTick, 1000);
+  async function idleLoadExempt(username) {
+    try { const r = await sb.from("app_settings").select("value").eq("key", "idle_exempt"); const v = (r.data && r.data[0] && r.data[0].value) || "";
+      idleExempt = v.split(/[\s,;]+/).map(x => x.trim().toLowerCase()).filter(Boolean).includes(String(username || "").toLowerCase()); } catch { idleExempt = false; }
+  }
+
   let resolveSession, current = null;
   const sessionPromise = new Promise(r => { resolveSession = r; });
   function deny(msg) { nextMsg = msg; sb.auth.signOut(); }
-  async function check(session) {
+  async function check(session, fresh) {
     if (!session) { loginOverlay(nextMsg); nextMsg = ""; return; }
     if (current) return;                                    // sudah masuk; token diperbarui saja
     const email = (session.user.email || "").toLowerCase();
@@ -441,6 +499,10 @@
     const who = p ? p.username : email.replace("@" + LOGIN_DOMAIN, "");
     if (!p) return deny("Akun " + who + " belum terdaftar. Hubungi administrator.");
     if (p.active === false) return deny("Akun " + who + " sedang dinonaktifkan. Hubungi administrator.");
+    await idleLoadExempt(p.username);
+    // laptop tidur / tab dibuka lagi setelah lebih dari 30 menit -> sesi berakhir
+    if (!fresh && !idleExempt && lastAct() && Date.now() - lastAct() >= IDLE_MS) { current = { session, p }; return idleLogout(); }
+    markAct(true);
     const el = document.getElementById("hgLogin"); if (el) el.hidden = true;
     current = { session, p: Object.assign({}, p, { email }) };
     userChip(email, p);
@@ -454,7 +516,7 @@
       if (event === "PASSWORD_RECOVERY") { recovering = true; return newPasswordOverlay(session); }
       if (recovering) return;
       if (event === "SIGNED_OUT") { if (current) return location.reload(); return check(null); }
-      if (event === "INITIAL_SESSION" || event === "SIGNED_IN") check(session);
+      if (event === "INITIAL_SESSION" || event === "SIGNED_IN") check(session, event === "SIGNED_IN");
     }, 0);
   });
   function userChip(email, p) {
@@ -465,7 +527,7 @@
     d.innerHTML = 'Masuk sebagai <b></b><div id="hgRole" class="muted"></div><a href="#" id="hgChPwLink" style="color:inherit">Ganti password</a> · <a href="#" id="hgOut" style="color:inherit">Keluar</a>';
     d.querySelector("b").textContent = p.name || p.username; d.querySelector("b").title = p.username;
     d.querySelector("#hgChPwLink").onclick = e => { e.preventDefault(); changePasswordOverlay(); };
-    d.querySelector("#hgOut").onclick = e => { e.preventDefault(); sb.auth.signOut().then(() => location.replace(siteUrl())); };
+    d.querySelector("#hgOut").onclick = e => { e.preventDefault(); try { localStorage.removeItem(LS_ACT); } catch { } sb.auth.signOut({ scope: "local" }).then(() => location.replace(siteUrl())); };
     foot.appendChild(d);
   }
 

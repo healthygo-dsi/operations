@@ -1,5 +1,13 @@
 /* HealthyGo Operation - logika aplikasi (diekstrak dari artifact claude.ai). */
 "use strict";
+// ---- multi-bisnis ----
+const BISNIS = { HG: "HealthyGo", BK: "Bekelin" };
+const curBis = () => (window.HG_BISNIS && window.HG_BISNIS.cur) || "HG";
+const isAllBis = () => curBis() === "ALL";
+const bisLabel = b => b === "ALL" ? "Semua bisnis" : BISNIS[b] || b;
+// lokasi stok: HG tanpa awalan; bisnis lain diberi awalan ("BK CK Kapuk", "BK DC", "BK MW CK Kapuk")
+const locOf = (name, bis = curBis()) => !name || name === "@mw" || bis === "HG" || bis === "ALL" ? name : bis + " " + name;
+const locSplit = l => { const m = /^(BK|GT) (.*)$/.exec(l || ""); return m ? { bisnis: m[1], branch: m[2] } : { bisnis: "HG", branch: l || "" }; };
 const BRANCHES = ["CK Kapuk", "CK Pamulang", "Bandung", "Batam", "Lampung", "Medan", "Palembang", "Pekanbaru", "Semarang", "Yogyakarta", "Bali", "Balikpapan", "Banjar", "Banjarmasin", "Lombok", "Makassar", "Samarinda", "Surabaya", "DC"];
 const BATCHES = [];   // diisi dari Master Batch (batch.js): "2026-B46", urut tanggal
 const PAY_TYPES = [
@@ -52,7 +60,7 @@ const VIEWS = { home: "Main Dashboard", dashboard: "Dashboard", pembelian: "Purc
   s_in: "Stok In", s_out: "Out", s_return: "Return", s_waste: "Waste", s_fix: "Padanan Item", s_cost: "Food Cost", s_opname: "Stok Opname", s_card: "Kartu Stok", s_tf: "Mutasi Stok", s_resep: "Resep" };
 const XVIEWS = {};   // view tambahan (diisi stock.js)
 const viewKind = v => String(v || "").startsWith("b_") ? "bulk" : "single";
-const viewTitle = () => (VIEWS[S.view] ? (["akun", "setting", "report"].includes(S.view) ? "Administrator · " : S.view === "home" ? "" : String(S.view).startsWith("s_") ? "Stok · " : (viewKind(S.view) === "bulk" ? "Bulk Order · " : "Regular Order · ")) + VIEWS[S.view] : "") + (S.branch && S.view !== "home" ? " · " + S.branch : "");
+const viewTitle = () => (curBis() !== "HG" ? bisLabel(curBis()) + " · " : "") + (VIEWS[S.view] ? (["akun", "setting", "report"].includes(S.view) ? "Administrator · " : S.view === "home" ? "" : String(S.view).startsWith("s_") ? "Stok · " : (viewKind(S.view) === "bulk" ? "Bulk Order · " : "Regular Order · ")) + VIEWS[S.view] : "") + (S.branch && S.view !== "home" ? " · " + S.branch : "");
 
 const S = {
   db: null, canWrite: true, accounts: [], acc: {}, contacts: [], txns: [],
@@ -345,21 +353,21 @@ function vModule(mod) {
 }
 /* ---------- Stok ---------- */
 // stok Bulk Order disimpan terpisah: BULK_<branch>_<batch>
-const stkId = (branch, batch, kind = S.kind) => (kind === "bulk" ? "BULK_" : "") + (branch + "_" + batch).replace(/[^A-Za-z0-9_-]/g, "-");
+const stkId = (branch, batch, kind = S.kind, bis = curBis()) => (kind === "bulk" ? "BULK_" : "") + (branch + "_" + batch).replace(/[^A-Za-z0-9_-]/g, "-") + (bis && bis !== "HG" && bis !== "ALL" ? "__" + bis : "");
 const stkKey = r => normKey(r.name) + "|" + normKey(r.uom);
 const prevBatch = b => { const i = BATCHES.indexOf(b); return i > 0 ? BATCHES[i - 1] : ""; };
 // Stok audit (Regular): Stock Awal hanya diinput sekali (batch pertama branch). Setelahnya Stock Awal = Stock Akhir batch sebelumnya.
 const stkHasAkhir = x => !!x && (x.items || []).some(i => i.curQty !== "" && i.curQty !== undefined && i.curQty !== null);
-function stkAwalLocked(branch, batch) {
-  const n = batchNo(batch);
-  return Object.entries(S.stock).some(([k, x]) => !k.startsWith("BULK_") && x.branch === branch && batchNo(x.batch) > 0 && batchNo(x.batch) < n);
+function stkAwalLocked(branch, batch, bis = curBis()) {
+  const n = batchNo(batch), b0 = bis === "ALL" ? "HG" : bis;
+  return Object.entries(S.stock).some(([k, x]) => !k.startsWith("BULK_") && x.branch === branch && (x.bisnis || "HG") === b0 && batchNo(x.batch) > 0 && batchNo(x.batch) < n);
 }
 // item stock awal: dari Stock Akhir batch sebelumnya bila ada, selain itu isian Stock Awal (input pertama)
-function stkAwalItems(branch, batch) {
-  const prev = S.stock[stkId(branch, prevBatch(batch), "single")];
+function stkAwalItems(branch, batch, bis = curBis()) {
+  const prev = S.stock[stkId(branch, prevBatch(batch), "single", bis)];
   if (stkHasAkhir(prev)) return { src: "prev", items: prev.items.filter(i => num(i.curQty) > 0).map(i => ({ name: i.name, uom: i.uom, kategori: i.kategori, sku: i.sku, qty: num(i.curQty), price: num(i.price) })) };
-  const own = S.stock[stkId(branch, batch, "single")];
-  if (stkAwalLocked(branch, batch)) return { src: "missing", items: [] };
+  const own = S.stock[stkId(branch, batch, "single", bis)];
+  if (stkAwalLocked(branch, batch, bis)) return { src: "missing", items: [] };
   return { src: "own", items: own ? own.items.filter(i => num(i.prevQty)).map(i => ({ name: i.name, uom: i.uom, kategori: i.kategori, sku: i.sku, qty: num(i.prevQty), price: num(i.price) })) : [] };
 }
 function stkPurchases(branch, batch) {
@@ -500,13 +508,13 @@ function rcCol(k) {
 const batchNo = b => BATCHES.indexOf(b) + 1;
 const batchStart = b => (batchPeriod(b) || {}).start || "";
 const batchRangeLabel = b => { const p = batchPeriod(b); return p ? dayName(p.start) + " " + fmtDate(p.start) + " – " + dayName(p.end) + " " + fmtDate(p.end) : "Batch belum ada di Master Batch"; };
-function rcInputs(branch, batch) {
-  const id = stkId(branch, batch);
+function rcInputs(branch, batch, bis = curBis()) {
+  const id = stkId(branch, batch, S.kind, bis);
   if (S.rcDraft[id]) return S.rcDraft[id];
   const saved = S.recap[id];
   if (saved) return { id, branch, batch, start: saved.start || "", porsi: saved.porsi ?? "", avgPrice: saved.avgPrice ?? "", foodCost: saved.foodCost ?? "", targets: { ...(saved.targets || {}) }, dirty: false };
   // belum ada: ambil target & avg price dari recap terakhir branch ini
-  const last = Object.values(S.recap).filter(r => r.branch === branch && batchNo(r.batch) < batchNo(batch)).sort((a, b) => batchNo(b.batch) - batchNo(a.batch))[0];
+  const last = Object.values(S.recap).filter(r => r.branch === branch && (r.bisnis || "HG") === (bis === "ALL" ? "HG" : bis) && batchNo(r.batch) < batchNo(batch)).sort((a, b) => batchNo(b.batch) - batchNo(a.batch))[0];
   const first = S.txns.filter(t => t.type === "bill" && kindOf(t) === "single" && t.branch === branch && t.batch === batch).map(t => t.date).sort()[0] || "";
   return { id, branch, batch, start: first, porsi: "", avgPrice: last ? last.avgPrice ?? "" : "", foodCost: "", targets: last ? { ...(last.targets || {}) } : {}, dirty: false, fromBatch: last ? last.batch : "" };
 }
@@ -1314,7 +1322,7 @@ function formHtml() {
   const t = F.type; const kasF = a => a.kas; let h = '<div class="fgrid">';
   const ro = 'readonly class="auto" tabindex="-1"';
   // Bayar tagihan: hanya nominal & keterangan yang bisa diubah
-  if (t === "billpay") h += fld("Tanggal bayar *", inp("date", "date", `required min="${todayStr()}" title="Tanggal uang dibayarkan ke supplier (hari ini atau setelahnya)"`)) + fld("Branch", `<input id="f_branchShow" value="${esc(F.branch)}" ${ro}>`) + fld("Kode bayar", `<input id="f_noShow" value="${esc(F.no)}" ${ro} title="Kode final (OUT + tahun bulan + urut) dibuat otomatis saat simpan">`);
+  if (t === "billpay") h += fld("Tanggal bayar *", inp("date", "date", `required min="${todayStr()}" title="Tanggal uang dibayarkan ke supplier (hari ini atau setelahnya)"`)) + fld("Branch", `<input id="f_branchShow" value="${esc(F.branch)}" ${ro}>`) + fld("Kode bayar", `<input id="f_noShow" value="${esc(F.no)}" ${ro} title="Kode final (OUT + bisnis + tahun bulan + urut, mis. OUTHG2612001) dibuat otomatis saat simpan">`);
   else h += fld('<span>Tanggal</span>', inp("date", "date", "required")) + fld("Branch", sel("branch", '<option value="">— pilih branch —</option>' + myBranches().map(b => `<option ${b === F.branch ? "selected" : ""}>${b}</option>`).join(""))) + fld(t === "bill" ? "No. PO" : "No. bukti", inp("no"));
   if (t === "invoice") h += fld("Pelanggan", sel("contactId", contactOpts(["Pelanggan"], F.contactId))) + fld("Jatuh tempo", inp("due", "date"));
   if (t === "bill") h += `<datalist id="vendorList">${[...new Set([...S.master.vendors, ...S.contacts.filter(c => c.kind !== "Pelanggan").map(c => c.name)])].sort((a, b) => a.localeCompare(b)).map(v => `<option value="${esc(v)}"></option>`).join("")}</datalist>` + fld("Supplier", inp("supplier", "text", 'list="vendorList" placeholder="Ketik atau pilih vendor" autocomplete="off"')) + fld("Batch", sel("batch", '<option value="">— pilih batch —</option>' + allowedBatches().map(b => `<option value="${esc(b)}" ${b === F.batch ? "selected" : ""}>${esc(bFull(b) + (batchRangeShort(b) ? " (" + batchRangeShort(b) + ")" : ""))}</option>`).join(""))) + fld("Jenis pembayaran", sel("payType", PAY_TYPES.map(p => `<option value="${p.key}" ${p.key === F.payType ? "selected" : ""}>${p.key}</option>`).join(""))) + (F.kind === "bulk" ? fld("Tipe order", sel("orderType", ORDER_TYPES.map(k => `<option ${k === F.orderType ? "selected" : ""}>${k}</option>`).join(""))) : "");

@@ -41,7 +41,7 @@ const grItemPhotos = imgs => { imgs = [...new Set(imgs || [])]; return imgs.leng
 const grPhotoCell = (p, item) => { if (!p) return '<span class="muted">—</span>'; const imgs = (p.items || {})[String(item || "").trim().toLowerCase()] || [];
   return (p.invoice ? grPhotoLinks(p.invoice, []) : "") + grItemPhotos(imgs) || '<span class="muted">—</span>'; };
 // lokasi stok: dapur branch, Mini Warehouse branch ("MW <branch>"), atau DC. '' = semua dapur, '@mw' = semua Mini Warehouse
-const stkLoc = () => S.branch === "DC" ? "DC" : (S.stk.site === "mw" ? (S.branch ? "MW " + S.branch : "@mw") : S.branch);
+const stkLoc = () => locOf(S.branch === "DC" ? "DC" : (S.stk.site === "mw" ? (S.branch ? "MW " + S.branch : "@mw") : S.branch));
 const stkLocLabel = (l = stkLoc()) => l === "" ? "semua branch" : l === "@mw" ? "semua Mini Warehouse" : l;
 const stkSiteSel = () => S.branch === "DC" ? "" : `<select id="stkSite" aria-label="Lokasi stok"><option value="">Dapur (branch)</option><option value="mw" ${S.stk.site === "mw" ? "selected" : ""}>Mini Warehouse</option></select>`;
 const STK_IN_K = ["in", "tin", "pin", "return"], STK_OUT_K = ["out", "tout", "pout"];
@@ -64,7 +64,7 @@ function stkRange() { if (!S.stk.from) { const [f, t] = monthRange(period()); S.
 const STK_IN_ST = ["All", "Belum diisi tgl kedatangan", "Masuk stok", "Perlu konversi", "Perlu padanan item", "Sebelum tanggal mulai stok", "Asset (bukan stok)"];
 const stkInPill = s => s === "Masuk stok" ? '<span class="pill ok">Masuk stok</span>' : s === "Sebelum tanggal mulai stok" ? '<span class="pill type">Sebelum tgl mulai</span>' : s === "Asset (bukan stok)" ? '<span class="pill type">Asset</span>' : `<span class="pill due">${esc(s)}</span>`;
 function vStockIn() {
-  const br = S.branch, [from, to] = stkRange(), st = S.stk.inSt || "All", size = 50, pg = S.stk.pg.in || 1;
+  const br = locOf(S.branch), [from, to] = stkRange(), st = S.stk.inSt || "All", size = 50, pg = S.stk.pg.in || 1;
   const key = ["in", br, from, to, st, S.stk.q, pg].join("|"); S.stk.inKey = key; const c = stkGet(key, () => S.db.stockInPage({ branch: br, from, to, status: st, q: S.stk.q, limit: size, offset: (pg - 1) * size }));
   const d = c && c.data, cnt = (d && d.counts) || {}, fix = canView("s_fix"), conv = S.canWrite;
   let h = `<section class="panel"><header><h2>Stok In dari GR ${esc(br || "semua branch")}</h2>
@@ -100,7 +100,7 @@ function stkNewForm(kind) {
   return { kind, id: null, date: t, menu: kind === "waste" ? "" : t, rows: [{ item: "", qty: "", note: "" }, { item: "", qty: "", note: "" }, { item: "", qty: "", note: "" }] };
 }
 function vStockTxn() {
-  const kind = STK_KIND[S.view], edit = S.canWrite, br = S.branch, [from, to] = stkRange();
+  const kind = STK_KIND[S.view], edit = S.canWrite, br = locOf(S.branch), [from, to] = stkRange();
   if (!S.stk.form || S.stk.form.kind !== kind) S.stk.form = stkNewForm(kind);
   const f = S.stk.form, menuReq = kind !== "waste";
   let h = "";
@@ -155,7 +155,7 @@ async function stkSave(btn) {
   if (!rows.length) return err.textContent = "Isi minimal satu item.";
   btn.disabled = true; btn.textContent = "Menyimpan…";
   try {
-    await S.db.stockSave(rows.map(r => ({ id: f.id, kind, branch: S.branch, tx_date: f.date, menu_date: kind === "waste" ? null : f.menu, item: stkItem(r.item).name, qty: num(r.qty), note: r.note || "" })));
+    await S.db.stockSave(rows.map(r => ({ id: f.id, kind, branch: locOf(S.branch), tx_date: f.date, menu_date: kind === "waste" ? null : f.menu, item: stkItem(r.item).name, qty: num(r.qty), note: r.note || "" })));
     toast(rows.length + " " + STK_LABEL[kind] + " tersimpan."); S.stk.form = stkNewForm(kind); stkReset();
   } catch (e) { btn.disabled = false; btn.textContent = "Simpan " + STK_LABEL[kind]; err.textContent = e.message || String(e); return; }
   render();
@@ -163,7 +163,7 @@ async function stkSave(btn) {
 
 /* =================== Perlu Dilengkapi =================== */
 function vStockFix() {
-  const br = S.branch, c = stkGet("pending|" + br, () => S.db.stockPending(br)), edit = S.canWrite;
+  const br = locOf(S.branch), c = stkGet("pending|" + br, () => S.db.stockPending(br)), edit = S.canWrite;
   const maps = stkGet("maps", () => S.db.itemMapList());
   let h = `<section class="panel"><header><h2>Item GR yang belum dipasangkan</h2><span class="hint">Tanggal mulai stok: <b>${esc(fmtDate(stkStart() || "") || "—")}</b>. GR dengan tanggal kedatangan sejak tanggal itu otomatis masuk stok, kecuali yang di bawah ini.</span></header>`;
   if (stkLoading(c)) return h + stkLoading(c) + "</section>";
@@ -423,8 +423,8 @@ document.addEventListener("click", async e => {
   if (el.id === "stkXls") {
     const kind = STK_KIND[S.view], [from, to] = stkRange();
     el.disabled = true;
-    try { const d = await S.db.stockTxnPage({ kind, branch: S.branch, from, to, q: S.stk.q, limit: 500, offset: 0 }); let rows = d.rows, off = 500;
-      while (rows.length < d.total) { const more = await S.db.stockTxnPage({ kind, branch: S.branch, from, to, q: S.stk.q, limit: 500, offset: off }); if (!more.rows.length) break; rows = rows.concat(more.rows); off += 500; }
+    try { const d = await S.db.stockTxnPage({ kind, branch: locOf(S.branch), from, to, q: S.stk.q, limit: 500, offset: 0 }); let rows = d.rows, off = 500;
+      while (rows.length < d.total) { const more = await S.db.stockTxnPage({ kind, branch: locOf(S.branch), from, to, q: S.stk.q, limit: 500, offset: off }); if (!more.rows.length) break; rows = rows.concat(more.rows); off += 500; }
       stkDownload(STK_LABEL[kind] + "_" + from + "_sd_" + to, [["Branch", "", 14], ["Tanggal", "date", 12], ["Tanggal Menu", "date", 12], ["Batch", "", 10], ["Item", "", 30], ["Qty", "num", 10], ["Satuan", "", 10], ["Harga", "money", 12], ["Total Rp", "money", 14], ["Keterangan", "", 24], ["Oleh", "", 14]],
         rows.map(r => [r.branch, r.tx_date, r.menu_date || "", bLabel(currentBatch(kind === "waste" ? r.tx_date : r.menu_date || r.tx_date)), r.item, r.qty, r.uom || "", Math.round(num(r.price)), Math.round(num(r.amount)), r.note || "", r.created_by || ""]));
     } catch (er) { toast(er.message || String(er)); }

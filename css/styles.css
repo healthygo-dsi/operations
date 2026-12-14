@@ -325,3 +325,8 @@ details.gr-items table.mini .ph-links{flex-wrap:nowrap}
 details.ph-item{margin-top:4px}
 details.ph-item>summary{cursor:pointer;font-size:12px;white-space:nowrap;color:var(--leaf)}
 details.ph-item .ph-links{margin-top:4px}
+.ses-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px 18px}
+/* pilihan bisnis di header; warna penanda per bisnis */
+.top .period.bis select{font-weight:700}
+body[data-bisnis="BK"] .top{box-shadow:inset 0 -3px 0 #c8702a}
+body[data-bisnis="ALL"] .top{box-shadow:inset 0 -3px 0 #3b6fb6}

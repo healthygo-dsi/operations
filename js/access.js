@@ -87,7 +87,9 @@ function permOf(menu) {
   if (menu === "dashboard") { const d = (r && r.perms && r.perms.dashboard) || "none"; return d !== "none" ? d : (((r && r.perms && r.perms.recap) || "none") !== "none" ? "view" : "none"); }
   return (r && r.perms && r.perms[menu]) || "none";
 }
-const canView = m => permOf(m) !== "none";
+// mode "Semua bisnis": hanya menu baca lintas bisnis (Main Dashboard, Laporan) + administrasi
+const ALL_BIS_VIEWS = ["home", "report", "akun", "setting"];
+const canView = m => permOf(m) !== "none" && (!isAllBis() || ALL_BIS_VIEWS.includes(m));
 const canEdit = m => permOf(m) === "edit";
 // kind: "single" / "bulk" (default: menu yang sedang dibuka)
 const canEditType = (t, kind = S.kind) => isAdmin() || (TYPE_MENU[t] ? canEdit((kind === "bulk" ? "b_" : "") + TYPE_MENU[t]) : false);
@@ -104,7 +106,18 @@ function enforceBranch() {
   if (!S.me || seesAll()) return;
   if (S.branch !== S.me.branch) { S.branch = S.me.branch; lsSet("hg_branch", S.branch); }
 }
+function applyBisSelect() {
+  const sel = $("#bisSel"); if (!sel) return;
+  const o = (v, l) => `<option value="${v}" ${v === curBis() ? "selected" : ""}>${esc(l)}</option>`;
+  sel.innerHTML = Object.entries(BISNIS).map(([k, l]) => o(k, l)).join("") + o("ALL", "Semua bisnis");
+  sel.title = "Semua bisnis: hanya Main Dashboard dan Laporan";
+  document.body.dataset.bisnis = curBis();
+}
+document.addEventListener("change", e => { if (e.target.id !== "bisSel") return; const v = e.target.value; if (v === curBis()) return;
+  if (v === "ALL") history.replaceState(null, "", "#home");
+  window.HG_BISNIS.set(v); });
 function applyBranchSelect() {
+  applyBisSelect();
   const sel = $("#branch"); if (!sel) return;
   enforceBranch();
   if (seesAll() && S.branch && !BRANCHES.includes(S.branch)) S.branch = "";
@@ -152,8 +165,9 @@ function lockInputs() {
 
 /* ---------- nomor dokumen lintas branch ---------- */
 /* Format nomor: PO + YYMM + 4 digit (PO26110001), PAY + YYMM + 4 digit (PAY26110001); urutan mulai lagi tiap bulan. */
-const noPrefix = (type, date) => TYPES[type].prefix + String(date || todayStr()).slice(2, 4) + String(date || todayStr()).slice(5, 7);
-const noDigits = p => /^OUT/.test(p) ? 3 : 4;   // kode bayar: OUT + YYMM + 3 digit (OUT2612001)
+// kode bayar per bisnis: OUTHG2612001, OUTBK2612001
+const noPrefix = (type, date) => TYPES[type].prefix + (type === "billpay" ? (isAllBis() ? "HG" : curBis()) : "") + String(date || todayStr()).slice(2, 4) + String(date || todayStr()).slice(5, 7);
+const noDigits = p => /^OUT/.test(p) ? 3 : 4;   // kode bayar: OUT + bisnis + YYMM + 3 digit (OUTHG2612001)
 function localMaxNo(prefix) {
   let max = 0; const re = new RegExp("^" + prefix + "(\\d{" + noDigits(prefix) + ",})$");
   for (const t of S.txns) { const m = re.exec(t.no || ""); if (m && +m[1] > max) max = +m[1]; }
@@ -196,7 +210,7 @@ function hookAccess(db) {
       DEFAULT_BRANCHES.forEach((name, i) => batch.set(db.doc("branches/" + slug(name)), { name, active: true, order: i }));
       batch.commit().catch(() => {});
     }
-    const act = S.branchDocs.filter(b => b.active !== false).map(b => b.name);
+    const act = S.branchDocs.filter(b => b.active !== false && (isAllBis() || (b.bisnis || ["HG"]).includes(curBis()))).map(b => b.name);
     BRANCHES.length = 0; BRANCHES.push(...(act.length || S.branchDocs.length ? act : DEFAULT_BRANCHES));
     applyBranchSelect(); scheduleRender();
   }, () => {});
@@ -288,44 +302,61 @@ async function deleteUser(btn) {
 }
 
 /* =================== MENU SETTING =================== */
-const SET_TABS = [["branch", "Master Branch"], ["batch", "Master Batch"], ["vendor", "Master Vendor"], ["item", "Master Item"], ["stok", "Stok"], ["role", "Master Role"], ["akses", "Akses per Role"]];
+const SET_TABS = [["branch", "Master Branch"], ["batch", "Master Batch"], ["vendor", "Master Vendor"], ["item", "Master Item"], ["stok", "Stok"], ["role", "Master Role"], ["akses", "Akses per Role"], ["sesi", "Sesi Login"]];
 function vSetting() {
   const tabs = `<div class="tabs">${SET_TABS.map(([k, l]) => `<button data-settab="${k}" class="${S.setTab === k ? "on" : ""}">${l}</button>`).join("")}</div>`;
-  const body = { branch: () => setBranch() + whBranchMapPanel(), batch: setBatch, vendor: setVendor, item: setItem, stok: () => stockSettingsPanel(), role: setRole, akses: setAkses }[S.setTab]();
+  const body = { branch: () => setBranch() + whBranchMapPanel(), batch: setBatch, vendor: setVendor, item: setItem, stok: () => stockSettingsPanel(), role: setRole, akses: setAkses, sesi: setSesi }[S.setTab]();
   return `<section class="panel">${tabs}</section>${body}`;
 }
 const usedBranch = name => S.txns.filter(t => t.branch === name).length + Object.values(S.stock).filter(s => s.branch === name).length + Object.values(S.recap).filter(s => s.branch === name).length;
 function setBranch() {
   const pg = paged("branch", S.branchDocs);
   return `<section class="panel"><header><h2>Master branch</h2><button class="btn pri" data-bedit="">+ Branch baru</button></header>
-    ${S.branchDocs.length ? `<div class="tw"><table><thead><tr><th>Urutan</th><th>Nama branch</th><th class="n">Transaksi</th><th class="n">Akun</th><th>Status</th><th></th></tr></thead><tbody>${pg.rows.map(b => `
-      <tr><td>${b.order ?? "—"}</td><td><b>${esc(b.name)}</b></td><td class="n">${fmt(S.txns.filter(t => t.branch === b.name).length)}</td><td class="n">${S.users.filter(u => u.branch === b.name).length}</td><td>${actPill(b.active)}</td>
+    ${S.branchDocs.length ? `<div class="tw"><table><thead><tr><th>Urutan</th><th>Nama branch</th><th>Bisnis</th><th class="n">Transaksi</th><th class="n">Akun</th><th>Status</th><th></th></tr></thead><tbody>${pg.rows.map(b => `
+      <tr><td>${b.order ?? "—"}</td><td><b>${esc(b.name)}</b></td><td>${(b.bisnis || ["HG"]).map(x => `<span class="pill type">${esc(x)}</span>`).join(" ")}</td><td class="n">${fmt(S.txns.filter(t => t.branch === b.name).length)}</td><td class="n">${S.users.filter(u => u.branch === b.name).length}</td><td>${actPill(b.active)}</td>
       <td class="n"><button class="btn sm" data-bedit="${esc(b.id)}">Ubah</button></td></tr>`).join("")}</tbody></table></div>${pg.pager}` : '<div class="empty">Belum ada branch.</div>'}</section>
     <p class="hint">Branch nonaktif tidak muncul di pilihan input baru, tetapi datanya tetap terlihat di laporan. Nama branch yang sudah dipakai transaksi atau akun tidak bisa diganti, supaya data lama tetap tersambung.</p>`;
 }
 function openBranchForm(id) {
-  const b = id ? S.branchDocs.find(x => x.id === id) : { name: "", active: true, order: S.branchDocs.length };
+  const b = id ? S.branchDocs.find(x => x.id === id) : { name: "", active: true, order: S.branchDocs.length, bisnis: ["HG"] };
   const used = id ? usedBranch(b.name) + S.users.filter(u => u.branch === b.name).length : 0;
   openModal(id ? "Ubah branch" : "Branch baru", `<div class="fgrid">
     ${fld("Nama branch", `<input id="b_name" value="${esc(b.name)}" ${used ? "readonly" : ""} placeholder="Misal CK Kapuk">`)}
     ${fld("Urutan", `<input id="b_order" type="number" min="0" step="1" value="${esc(b.order ?? "")}">`)}
     ${fld("Status", `<label class="row" style="font-weight:500;color:var(--ink)"><input type="checkbox" id="b_active" ${b.active !== false ? "checked" : ""}> Aktif</label>`)}
+    ${fld("Dipakai bisnis", Object.entries(BISNIS).map(([k, l]) => `<label class="row" style="font-weight:500;color:var(--ink)"><input type="checkbox" data-bbis="${k}" ${(b.bisnis || ["HG"]).includes(k) ? "checked" : ""}> ${esc(l)}</label>`).join(""))}
   </div>${used ? `<p class="hint">Dipakai di ${used} data/akun, jadi nama tidak bisa diganti dan tidak bisa dihapus. Nonaktifkan saja bila tidak dipakai lagi.</p>` : ""}
   ${foot(id && !used ? `<button class="btn danger" id="bDel" data-id="${esc(id)}">Hapus</button>` : "", "bSave", `data-id="${esc(id || "")}"`)}`);
 }
 async function saveBranchDoc(btn) {
   const id = btn.dataset.id, name = $("#b_name").value.trim().replace(/\s+/g, " "), order = $("#b_order").value === "" ? 999 : parseInt($("#b_order").value, 10), active = $("#b_active").checked;
+  const bisnis = [...document.querySelectorAll("[data-bbis]")].filter(i => i.checked).map(i => i.dataset.bbis);
+  if (!bisnis.length) return err("Centang minimal satu bisnis.");
   if (!name) return err("Isi nama branch.");
   if (name === "*") return err("Nama tidak valid.");
   if (S.branchDocs.some(b => b.id !== id && normKey(b.name) === normKey(name))) return err("Nama branch sudah ada.");
   btn.disabled = true;
-  try { await S.db.doc("branches/" + (id || slug(name))).set({ name, active, order }); closeModal(); toast("Branch " + name + " tersimpan."); }
+  try { await S.db.doc("branches/" + (id || slug(name))).set({ name, active, order, bisnis }); closeModal(); toast("Branch " + name + " tersimpan."); }
   catch (e) { btn.disabled = false; err(fsErr(e)); }
 }
 async function deleteBranchDoc(btn) {
   if (!btn.classList.contains("arm")) { btn.classList.add("arm"); btn.textContent = "Klik lagi untuk menghapus"; return; }
   try { await S.db.doc("branches/" + btn.dataset.id).delete(); closeModal(); toast("Branch dihapus."); } catch (e) { err(fsErr(e)); }
 }
+
+/* --- sesi login: auto logout 30 menit, pengecualian per username --- */
+function setSesi() {
+  if (!S.idleEx) { S.idleEx = { loading: true, list: [] }; S.db.settingGet("idle_exempt").then(v => { S.idleEx = { list: String(v || "").split(/[\s,;]+/).map(x => x.trim().toLowerCase()).filter(Boolean) }; render(); }).catch(() => { S.idleEx = { list: [] }; render(); }); }
+  const ex = new Set(S.idleEx.list || []), users = (S.users || []).slice().sort((a, b) => (a.username || "").localeCompare(b.username || ""));
+  return `<section class="panel"><header><h2>Sesi login</h2><span class="hint">Akun otomatis keluar setelah 30 menit tanpa aktivitas (peringatan muncul 2 menit sebelumnya). Mode TV tidak ikut keluar.</span>
+      ${isAdmin() ? '<button class="btn pri" id="sesSave">Simpan</button>' : ""}</header>
+    ${S.idleEx.loading ? '<div class="empty">Memuat…</div>' : `<div class="body"><p class="hint" style="margin-top:0">Centang username yang <b>tidak</b> ikut auto logout (mis. akun layar TV kantor). Berlaku saat akun itu login berikutnya.</p>
+      <div class="ses-grid">${users.map(u => `<label class="row" style="gap:8px;font-weight:500"><input type="checkbox" data-sesu="${esc(u.username)}" ${ex.has(String(u.username).toLowerCase()) ? "checked" : ""} ${isAdmin() ? "" : "disabled"}> <span><b>${esc(u.username)}</b> <span class="muted">${esc(u.name || "")} · ${esc(roleName(u.role))}</span></span></label>`).join("")}</div></div>`}
+  </section>`;
+}
+document.addEventListener("click", async e => { const b = e.target.closest && e.target.closest("#sesSave"); if (!b) return;
+  const list = [...document.querySelectorAll("[data-sesu]")].filter(i => i.checked).map(i => i.dataset.sesu.toLowerCase());
+  b.disabled = true; try { await S.db.settingSet("idle_exempt", list.join(",")); S.idleEx = { list }; toast(list.length ? list.length + " username dikecualikan dari auto logout." : "Semua akun ikut auto logout."); } catch (er) { toast(er.message || String(er)); } b.disabled = false; });
 
 /* --- vendor (koleksi contacts, jenis Supplier) --- */
 const vendorList = () => S.contacts.filter(c => c.kind !== "Pelanggan").sort((a, b) => a.name.localeCompare(b.name));

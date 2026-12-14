@@ -6,12 +6,13 @@ S.rs = { form: null };
 const TF_ST = ["In Progress", "Diterima"];
 const tfPill = s => s === "Diterima" ? '<span class="pill ok">Diterima</span>' : '<span class="pill due">In Progress</span>';
 const tfBranches = () => (seesAll() ? BRANCHES : myBranches()).filter(b => b && b !== "DC");
-const tfFromOpts = () => [...(seesAll() || S.branch === "DC" || (S.me && S.me.branch === "DC") ? ["DC"] : []), ...tfBranches().map(b => "MW " + b), ...tfBranches()];
-const tfToOpts = from => from === "DC" ? BRANCHES.filter(b => b && b !== "DC").map(b => "MW " + b) : from.startsWith("MW ") ? [from.slice(3)] : from ? BRANCHES.filter(b => b && b !== "DC" && b !== from) : [];
-const tfRoute = f => f === "DC" ? "DC → Mini Warehouse (perlu konfirmasi terima)" : f.startsWith("MW ") ? "Mini Warehouse → kitchen (langsung masuk stok kitchen)" : "Antar kitchen (langsung masuk stok kitchen tujuan)";
+const tfBase = l => locSplit(l).branch;   // lokasi tanpa awalan bisnis
+const tfFromOpts = () => [...(seesAll() || S.branch === "DC" || (S.me && S.me.branch === "DC") ? ["DC"] : []), ...tfBranches().map(b => "MW " + b), ...tfBranches()].map(l => locOf(l));
+const tfToOpts = from => { const f = tfBase(from || ""); return (f === "DC" ? BRANCHES.filter(b => b && b !== "DC").map(b => "MW " + b) : f.startsWith("MW ") ? [f.slice(3)] : f ? BRANCHES.filter(b => b && b !== "DC" && b !== f) : []).map(l => locOf(l)); };
+const tfRoute = f0 => { const f = tfBase(f0 || ""); return f === "DC" ? "DC → Mini Warehouse (perlu konfirmasi terima)" : f.startsWith("MW ") ? "Mini Warehouse → kitchen (langsung masuk stok kitchen)" : "Antar kitchen (langsung masuk stok kitchen tujuan)"; };
 function tfRange() { if (!S.tf.from) { const [f, t] = monthRange(period()); S.tf.from = f; S.tf.to = t; } return [S.tf.from, S.tf.to]; }
 function tfNewForm() {
-  const from = S.branch === "DC" ? "DC" : S.branch ? "MW " + S.branch : (tfFromOpts()[0] || "");
+  const from = S.branch === "DC" ? locOf("DC") : S.branch ? locOf("MW " + S.branch) : (tfFromOpts()[0] || "");
   return { from, to: tfToOpts(from)[0] || "", date: todayStr(), note: "", rows: [{ item: "", qty: "" }] };
 }
 
@@ -61,7 +62,7 @@ function tfFormHtml() {
       <label>Ke<br><select id="tfFTo">${tos.map(v => opt(v, f.to)).join("")}</select></label>
       <label>Tanggal kirim<br><input type="date" id="tfFDate" value="${esc(f.date)}"></label>
       <label style="flex:1;min-width:200px">Keterangan<br><input id="tfFNote" value="${esc(f.note)}" placeholder="opsional"></label>
-      ${f.from.startsWith("MW ") ? '<button class="btn" id="tfNeed" title="Qty = pemakaian (Out − Return) branch ini di batch sebelumnya, untuk item yang ada di Mini Warehouse">Isi dari kebutuhan batch lalu</button>' : ""}
+      ${tfBase(f.from).startsWith("MW ") ? '<button class="btn" id="tfNeed" title="Qty = pemakaian (Out − Return) branch ini di batch sebelumnya, untuk item yang ada di Mini Warehouse">Isi dari kebutuhan batch lalu</button>' : ""}
     </div>
     <datalist id="tfItems">${withStock.map(k => `<option value="${esc(k)}">stok ${q2(A[k][0])} ${esc(A[k][2] || "")}</option>`).join("")}</datalist>
     <div class="tw" style="margin-top:10px"><table><thead><tr><th>Item</th><th class="n">Stok di ${esc(f.from)}</th><th class="n">Qty kirim</th><th>Satuan</th><th class="n">Harga rata-rata</th><th></th></tr></thead><tbody>
@@ -152,7 +153,7 @@ document.addEventListener("click", async e => {
     if (items.some(i => !(i.qty > 0))) return toast("Qty harus lebih dari 0.");
     if (!f.to) return toast("Pilih tujuan.");
     el.disabled = true; el.textContent = "Mengirim…";
-    try { const no = await S.db.tfSave({ from: f.from, to: f.to, date: f.date, note: f.note, items }); toast(`Kiriman ${no} tersimpan${f.from === "DC" ? " (In Progress)" : " dan masuk stok " + f.to}.`); S.tf.form = tfNewForm(); stkReset(); }
+    try { const no = await S.db.tfSave({ from: f.from, to: f.to, date: f.date, note: f.note, items }); toast(`Kiriman ${no} tersimpan${tfBase(f.from) === "DC" ? " (In Progress)" : " dan masuk stok " + f.to}.`); S.tf.form = tfNewForm(); stkReset(); }
     catch (er) { toast(er.message || String(er)); el.disabled = false; el.textContent = "Kirim"; return; }
     return render();
   }
