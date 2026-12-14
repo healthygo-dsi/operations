@@ -319,3 +319,9 @@ details.wh-sec>summary{cursor:pointer}
 .ps-pay{font-size:12px;padding:3px 8px;border:1px solid var(--line);border-radius:8px;white-space:nowrap}
 .ps-pay:hover{border-color:var(--leaf)}
 .caret{display:inline-block;width:12px;color:var(--muted)}
+th.sortable{cursor:pointer;user-select:none;white-space:nowrap}
+th.sortable:hover{color:var(--leaf)}
+details.gr-items table.mini .ph-links{flex-wrap:nowrap}
+details.ph-item{margin-top:4px}
+details.ph-item>summary{cursor:pointer;font-size:12px;white-space:nowrap;color:var(--leaf)}
+details.ph-item .ph-links{margin-top:4px}

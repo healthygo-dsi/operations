@@ -198,8 +198,8 @@ function whRenderModal() {
       const recs = whRecords(noPo, nobuk), amt = lines.reduce((s, g) => s + num(g.amount ?? num(g.qty) * num(g.price)), 0);
       const grDate = String(lines[0].created_at || "").slice(0, 10), dr = S.wh.draft[nobuk] || {};
       const nImg = lines.reduce((s, g) => s + (g.imgs || []).length, 0), inv = (lines.find(g => g.invoice) || {}).invoice;
-      const itemsCell = `<details class="gr-items"><summary>${lines.length} item</summary><table class="mini"><tbody>${lines.map(g => `<tr><td>${esc(g.item_name)}</td><td class="n">${fmtQty(g.qty)} ${esc(g.uom || "")}</td><td class="n">${fmt(g.amount ?? num(g.qty) * num(g.price))}</td></tr>`).join("")}</tbody></table></details>`;
-      const fotoCell = grPhotoLinks(inv, lines.flatMap(g => g.imgs || []));
+      const itemsCell = `<details class="gr-items"><summary>${lines.length} item</summary><table class="mini"><tbody>${lines.map(g => `<tr><td>${esc(g.item_name)}</td><td class="n">${fmtQty(g.qty)} ${esc(g.uom || "")}</td><td class="n">${fmt(g.amount ?? num(g.qty) * num(g.price))}</td><td>${grItemPhotos(g.imgs)}</td></tr>`).join("")}</tbody></table></details>`;
+      const fotoCell = inv ? grPhotoLinks(inv, []) : '<span class="muted">—</span>';
       const arr = recs.length ? recs[0].arrival || "" : null, paidAny = recs.some(t => paidFor(t.id) > 0);
       const apiRec = (lines.find(g => g.received_at) || {}).received_at;
       const arrival = arr === null ? '<span class="muted">sebelum 1 Nov</span>'
@@ -266,7 +266,7 @@ function whDecideHtml(noPo, nobuks) {
   const recs = nobuks.flatMap(nb => whRecords(noPo, nb)).filter(t => t.arrival !== undefined);
   if (!recs.length) return "";
   const canEd = t => canEditType("billpay", kindOf(t));
-  let h = `<h3 style="font-size:14px">Approve / Reject pembayaran</h3><p class="hint" style="margin:0 0 6px">Approve hanya bisa setelah Tanggal bayar diisi.</p><div class="tw"><table><thead><tr><th>No GR</th><th>Purchase</th><th class="n">Tagihan (Rp)</th><th class="n">Nominal final (Rp)</th><th>Tanggal bayar *</th><th>Catatan</th><th></th><th class="n">Dibayar / Sisa</th><th>Status</th></tr></thead><tbody>`;
+  let h = `<h3 style="font-size:14px">Approve / Reject pembayaran</h3><p class="hint" style="margin:0 0 6px">Approve hanya bisa setelah Tanggal bayar diisi (hari ini atau setelahnya, tidak bisa mundur).</p><div class="tw"><table><thead><tr><th>No GR</th><th>Purchase</th><th class="n">Tagihan (Rp)</th><th class="n">Nominal final (Rp)</th><th>Tanggal bayar *</th><th>Catatan</th><th></th><th class="n">Dibayar / Sisa</th><th>Status</th></tr></thead><tbody>`;
   for (const t of recs) {
     const paid = paidFor(t.id), done = isPaid(t), ok = canPayPO(t) && canEd(t), dr = S.wh.payDraft[t.id] || {};
     const fin = dr.fin !== undefined ? dr.fin : moneyFmt(payTarget(t));
@@ -275,7 +275,7 @@ function whDecideHtml(noPo, nobuks) {
     h += `<tr><td style="white-space:nowrap">${esc(t.whGr)}</td><td><button class="btn sm" data-txn="${t.id}">${kindOf(t) === "bulk" ? "Bulk · " + esc(t.orderType || "Bahan Baku") : "Regular"}</button></td>
       <td class="n">${t.bill != null && round(t.bill) !== round(num(t.total)) ? `<b>${fmt(t.bill)}</b><div class="hint">nilai GR ${fmt(t.total)}; tanpa item reject / qty lebih</div>` : fmt(t.total)}</td>
       <td class="n">${ok || (t.rejected && canEd(t)) ? `<input class="money" inputmode="numeric" data-whfin="${esc(t.id)}" value="${esc(fin)}" style="width:120px;text-align:right" aria-label="Nominal final ${esc(t.no)}">` : t.final != null ? fmt(t.final) : done ? fmt(kindOf(t) === "bulk" ? payTarget(t) : paid) : "—"}</td>
-      <td>${ok ? `<input type="date" data-whpaydate="${esc(t.id)}" value="${esc(dr.date || "")}" max="${todayStr()}" aria-label="Tanggal bayar ${esc(t.whGr)}">` : (() => { const lp = S.txns.filter(x => x.refId === t.id).sort((a, b) => b.date.localeCompare(a.date))[0]; return lp ? fmtDate(lp.date) + `<div class="hint">${esc(lp.no)}</div>` : "—"; })()}</td>
+      <td>${ok ? `<input type="date" data-whpaydate="${esc(t.id)}" value="${esc(dr.date || "")}" min="${todayStr()}" aria-label="Tanggal bayar ${esc(t.whGr)}">` : (() => { const lp = S.txns.filter(x => x.refId === t.id).sort((a, b) => b.date.localeCompare(a.date))[0]; return lp ? fmtDate(lp.date) + `<div class="hint">${esc(lp.no)}</div>` : "—"; })()}</td>
       <td>${ok || (t.rejected && canEd(t)) ? `<input data-whnote="${esc(t.id)}" value="${esc(dr.note !== undefined ? dr.note : t.payNote || "")}" placeholder="Catatan (opsional)" style="width:150px" aria-label="Catatan ${esc(t.no)}">` : esc(t.payNote || "")}</td>
       <td style="white-space:nowrap">${ok && kindOf(t) === "bulk" ? `<button class="btn sm" data-whfinsave="${esc(t.id)}">Simpan harga final</button> <button class="btn sm pri" data-whcicil="${esc(t.id)}">Bayar cicilan</button> <button class="btn sm" data-whappr="${esc(t.id)}" ${dr.date ? "" : 'disabled title="Isi tanggal bayar dulu"'}>Lunasi sisa</button>`
         : ok ? `<button class="btn sm pri" data-whappr="${esc(t.id)}" ${dr.date ? "" : 'disabled title="Isi tanggal bayar dulu"'}>Approve</button>`
@@ -285,7 +285,7 @@ function whDecideHtml(noPo, nobuks) {
   h += "</tbody></table></div>";
   const open = recs.filter(t => canPayPO(t) && canEd(t) && kindOf(t) === "single");
   const anyOk = recs.some(t => canPayPO(t) && canEd(t));
-  if (anyOk) h += `<div class="formfoot"><span class="row" style="gap:6px"><label class="muted" for="whPayAll">Tanggal bayar untuk semua</label><input type="date" id="whPayAll" max="${todayStr()}"><button class="btn sm" id="whPayAllSet">Isi semua</button></span>
+  if (anyOk) h += `<div class="formfoot"><span class="row" style="gap:6px"><label class="muted" for="whPayAll">Tanggal bayar untuk semua</label><input type="date" id="whPayAll" min="${todayStr()}"><button class="btn sm" id="whPayAllSet">Isi semua</button></span>
     <span class="sum">${open.length ? open.length + " purchase Regular menunggu Finance" : ""}</span>${open.length > 1 ? '<button class="btn pri" id="whApprAll">Approve semua Regular</button>' : ""}</div>`;
   return h;
 }
@@ -296,7 +296,7 @@ async function whApprove(btn, recs) {
     const inp = document.querySelector(`#mBody [data-whfin="${CSS.escape(t.id)}"]`), note = (document.querySelector(`#mBody [data-whnote="${CSS.escape(t.id)}"]`) || {}).value || "";
     const fin = inp ? moneyVal(inp.value) : outstanding(t), pdt = ((document.querySelector(`#mBody [data-whpaydate="${CSS.escape(t.id)}"]`) || {}).value || "").trim();
     if (!pdt) { errs.push(t.whGr + ": isi tanggal bayar"); continue; }
-    if (pdt > todayStr()) { errs.push(t.whGr + ": tanggal bayar tidak boleh di masa depan"); continue; }
+    if (pdt < todayStr()) { errs.push(t.whGr + ": tanggal bayar tidak boleh mundur (minimal hari ini)"); continue; }
     if (!(fin > 0)) { errs.push(t.whGr + ": isi nominal final"); continue; }
     try {
       const bulk = kindOf(t) === "bulk", changed = round(fin) !== round(num(t.bill ?? t.total));
@@ -385,7 +385,7 @@ async function bmapSave(api, branch) {
 document.addEventListener("click", e => {
   const el = e.target.closest && e.target.closest("[data-whpo],[data-whun],#whReload,[data-bmsave],[data-bmdel],#bmAdd,[data-whpg],#whSaveAll,[data-whlunas],#whLunasAll,[data-whappr],[data-whrej],[data-whunrej],#whApprAll,[data-whfinsave],[data-whcicil],#whClosePo,#whReopen,[data-itrej],[data-itclose],[data-itundo],#whPayAllSet");
   if (!el) return;
-  if (el.id === "whPayAllSet") { const v = ($("#whPayAll") || {}).value; if (!v) { $("#fErr").textContent = "Pilih tanggal bayar dulu."; return; }
+  if (el.id === "whPayAllSet") { const v = ($("#whPayAll") || {}).value; if (!v) { $("#fErr").textContent = "Pilih tanggal bayar dulu."; return; } if (v < todayStr()) { $("#fErr").textContent = "Tanggal bayar tidak boleh mundur."; return; }
     document.querySelectorAll("#mBody [data-whpaydate]").forEach(i => { i.value = v; (S.wh.payDraft[i.dataset.whpaydate] = S.wh.payDraft[i.dataset.whpaydate] || {}).date = v; const b = document.querySelector(`#mBody [data-whappr="${CSS.escape(i.dataset.whpaydate)}"]`); if (b) b.disabled = false; }); $("#fErr").textContent = ""; return; }
   if (el.dataset.whpg) { S.wh.pg = Math.max(1, +el.dataset.whpg); whLoad(true); return render(); }
   if (el.dataset.whpo) return whOpen(el.dataset.whpo, ["pembayaran", "b_pembayaran"].includes(S.view) ? "payment" : "purchase");

@@ -348,6 +348,20 @@ function vModule(mod) {
 const stkId = (branch, batch, kind = S.kind) => (kind === "bulk" ? "BULK_" : "") + (branch + "_" + batch).replace(/[^A-Za-z0-9_-]/g, "-");
 const stkKey = r => normKey(r.name) + "|" + normKey(r.uom);
 const prevBatch = b => { const i = BATCHES.indexOf(b); return i > 0 ? BATCHES[i - 1] : ""; };
+// Stok audit (Regular): Stock Awal hanya diinput sekali (batch pertama branch). Setelahnya Stock Awal = Stock Akhir batch sebelumnya.
+const stkHasAkhir = x => !!x && (x.items || []).some(i => i.curQty !== "" && i.curQty !== undefined && i.curQty !== null);
+function stkAwalLocked(branch, batch) {
+  const n = batchNo(batch);
+  return Object.entries(S.stock).some(([k, x]) => !k.startsWith("BULK_") && x.branch === branch && batchNo(x.batch) > 0 && batchNo(x.batch) < n);
+}
+// item stock awal: dari Stock Akhir batch sebelumnya bila ada, selain itu isian Stock Awal (input pertama)
+function stkAwalItems(branch, batch) {
+  const prev = S.stock[stkId(branch, prevBatch(batch), "single")];
+  if (stkHasAkhir(prev)) return { src: "prev", items: prev.items.filter(i => num(i.curQty) > 0).map(i => ({ name: i.name, uom: i.uom, kategori: i.kategori, sku: i.sku, qty: num(i.curQty), price: num(i.price) })) };
+  const own = S.stock[stkId(branch, batch, "single")];
+  if (stkAwalLocked(branch, batch)) return { src: "missing", items: [] };
+  return { src: "own", items: own ? own.items.filter(i => num(i.prevQty)).map(i => ({ name: i.name, uom: i.uom, kategori: i.kategori, sku: i.sku, qty: num(i.prevQty), price: num(i.price) })) : [] };
+}
 function stkPurchases(branch, batch) {
   const m = new Map();
   S.txns.filter(t => t.type === "bill" && kindOf(t) === S.kind && t.branch === branch && t.batch === batch).forEach(t => (t.items || []).forEach(i => {
@@ -371,10 +385,15 @@ function stkWorking(branch, batch) {
     : S.stock[stkId(branch, prevBatch(batch))];
   let rows = saved ? saved.items.map(r => ({ ...r })) : [];
   if (!saved && prev) rows = prev.items.filter(r => num(r.curQty) > 0).map(r => ({ name: r.name, uom: r.uom, kategori: r.kategori, sku: r.sku, prevQty: num(r.curQty), curQty: "", price: r.price }));
+  let awalSrc = "";
+  if (!isBulk()) { const aw = stkAwalItems(branch, batch); awalSrc = aw.src;
+    if (aw.src !== "own") { const m = new Map(aw.items.map(i => [stkKey(i), i]));
+      rows.forEach(r => { const a = m.get(stkKey(r)); r.prevQty = a ? a.qty : ""; m.delete(stkKey(r)); });
+      m.forEach(a => rows.push({ name: a.name, uom: a.uom, kategori: a.kategori, sku: a.sku, prevQty: a.qty, curQty: "", price: a.price })); } }
   const keys = new Set(rows.map(stkKey));
   stkPurchases(branch, batch).forEach((p, k) => { if (!keys.has(k)) rows.push({ name: p.name, uom: p.uom, kategori: p.kategori, sku: p.sku, prevQty: "", curQty: "" }); });
   rows.sort((a, b) => (a.kategori || "").localeCompare(b.kategori || "") || a.name.localeCompare(b.name));
-  return { id, branch, batch, rows, dirty: false, fromPrev: !saved && !!prev, prevBatch: prev ? prev.batch : "" };
+  return { id, branch, batch, rows, dirty: false, fromPrev: !saved && !!prev, prevBatch: prev ? prev.batch : "", awalSrc };
 }
 function vStok(mode) {
   // Stock Awal & Update Stock: batch yang dibuka (2 sebelum s.d. 2 sesudah batch berjalan). Stock Akhir: hanya batch berjalan.
@@ -392,10 +411,14 @@ function vStok(mode) {
   const w = stkWorking(S.branch, S.stkBatch); S.stkDraft[w.id] = w;
   const saved = S.stock[w.id];
   const items = Object.values(S.master.byKey).filter(i => mode === "bulk" || catGroup(i.cat) === "Bahan Baku").sort((a, b) => a.name.localeCompare(b.name));
+  const lockAwal = mode === "awal" && w.awalSrc !== "own";
+  if (lockAwal) return head + `<section class="panel"><header><h2>Stock Awal · ${esc(S.branch)} · ${esc(bFull(S.stkBatch) || S.stkBatch)}</h2><span class="hint">Terkunci</span><a class="btn" href="#stokberjalan">Ke Stock Akhir</a></header>
+    ${w.awalSrc === "prev" ? `<div class="banner">Stock Awal hanya diinput sekali. Batch ini otomatis = Stock Akhir ${esc(bFull(prevBatch(S.stkBatch)))} dari audit. Untuk mengubah, perbaiki Stock Akhir batch tersebut.</div>`
+      : `<div class="banner warn">Stock Akhir ${esc(bFull(prevBatch(S.stkBatch)) || "batch sebelumnya")} belum diisi audit, jadi Stock Awal batch ini masih kosong. Isi dulu Stock Akhir batch sebelumnya.</div>`}
+    <div id="skTbl"></div></section>`;
   return head + `<section class="panel"><header><h2>${mode === "awal" ? "Stock Awal" : mode === "bulk" ? "Update Stock" : "Stock Akhir"} · ${esc(S.branch)} · ${esc(bFull(S.stkBatch) || S.stkBatch)}</h2>
       <span class="hint" id="skState">${saved ? "Tersimpan " + esc(new Date(saved.updatedAt).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" })) : w.fromPrev ? "Stok sebelumnya diambil dari " + esc(bFull(w.prevBatch)) + ". Belum disimpan." : "Belum ada data stok untuk batch ini."}</span>
       ${other ? `<a class="btn" href="#${other[0]}">Ke ${other[1]}</a>` : ""}
-      ${mode === "awal" ? "" : "<!--"}<button class="btn" id="skPrev" ${S.stock[stkId(S.branch, prevBatch(S.stkBatch))] ? "" : "disabled"} title="Isi Stock Awal dari Stock Akhir batch ${esc(bFull(prevBatch(S.stkBatch)))}">Ambil dari ${esc(bFull(prevBatch(S.stkBatch)) || "batch sebelumnya")}</button>${mode === "awal" ? "" : "-->"}
       <button class="btn pri" id="skSave" ${S.canWrite ? "" : "disabled"}>Simpan stok</button></header>
     <div id="skTbl"></div>
     <div class="body row" style="gap:8px;border-top:1px solid var(--line)"><datalist id="skItems">${items.map(i => `<option value="${esc(i.name)}" label="${esc(i.cat + (i.uom ? " · " + i.uom : ""))}"></option>`).join("")}</datalist>
@@ -411,7 +434,11 @@ function stkCalc(w, r) {
 }
 function renderStokTable() {
   const el = $("#skTbl"); if (!el || !S.branch) return; const w = S.stkDraft[stkId(S.branch, S.stkBatch)]; if (!w) return;
-  const awal = S.view === "stokawal", bulk = S.view === "b_stok";
+  const awal = S.view === "stokawal", bulk = S.view === "b_stok", ro = awal && w.awalSrc !== "own";
+  if (ro) { const rr = w.rows.filter(r => num(r.prevQty)); let t = 0;
+    el.innerHTML = rr.length ? `<div class="tw"><table><thead><tr><th>Kategori</th><th>Item Name</th><th>UOM</th><th class="n">Stock awal</th><th class="n">Harga/UOM (Rp)</th><th class="n">Nilai stock awal (Rp)</th></tr></thead><tbody>${rr.map(r => { const c = stkCalc(w, r), v = c.prev * c.price; t += v;
+      return `<tr><td>${esc(r.kategori || "—")}</td><td><b>${esc(r.name)}</b></td><td>${esc(r.uom || "")}</td><td class="n">${fmtQty(c.prev)}</td><td class="n">${fmt(c.price)}</td><td class="n">${fmt(v)}</td></tr>`; }).join("")}<tr class="tot"><td colspan="5">Total ${rr.length} item</td><td class="n">${fmt(t)}</td></tr></tbody></table></div>` : '<div class="empty">Tidak ada stock awal.</div>';
+    return; }
   if (!w.rows.length) { el.innerHTML = '<div class="empty">Belum ada item. Item dari PO batch ini otomatis muncul di sini, atau tambahkan item di bawah.</div>'; return; }
   let tA = 0, tSisa = 0, tPakai = 0;
   const uomCell = (r, i) => `<td style="width:80px">${r.sku ? esc(r.uom || "") : `<input data-sk="${i}" data-skf="uom" value="${esc(r.uom || "")}" placeholder="KG" style="max-width:70px" aria-label="UOM ${esc(r.name)}">`}</td>`;
@@ -428,10 +455,10 @@ function renderStokTable() {
   el.innerHTML = awal
     ? `<div class="tw"><table class="lines"><thead><tr><th>Kategori</th><th>Item Name</th><th>UOM</th><th>Stock awal</th><th class="n">Harga/UOM (Rp)</th><th class="n">Nilai stock awal (Rp)</th><th></th></tr></thead><tbody>${body}
        <tr class="tot"><td colspan="5">Total ${w.rows.length} item</td><td class="n" id="skTAwal">${fmt(tA)}</td><td></td></tr></tbody></table></div>
-       <p class="hint" style="padding:0 18px">Saat membuka batch baru, kolom ini otomatis terisi dari Stock Akhir batch sebelumnya (kalau sudah disimpan).</p>`
+       <p class="hint" style="padding:0 18px">Stock Awal hanya diinput sekali (batch pertama). Batch berikutnya otomatis = Stock Akhir batch sebelumnya.</p>`
     : `<div class="tw"><table class="lines"><thead><tr><th>Kategori</th><th>Item Name</th><th>UOM</th><th class="n">${bulk ? "Stok sebelumnya" : "Stock awal"}</th><th class="n">Beli batch ini</th><th>${bulk ? "Stok sekarang" : "Stock akhir"}</th><th class="n">Pemakaian</th><th class="n">Harga/UOM (Rp)</th><th class="n">Nilai stok (Rp)</th><th class="n">Nilai pemakaian (Rp)</th><th></th></tr></thead><tbody>${body}
        <tr class="tot"><td colspan="8">Total ${w.rows.length} item</td><td class="n" id="skTSisa">${fmt(tSisa)}</td><td class="n" id="skTPakai">${fmt(tPakai)}</td><td></td></tr></tbody></table></div>
-       <p class="hint" style="padding:0 18px">Pemakaian merah berarti stok yang diisi lebih besar dari stok yang tersedia; cek kembali angkanya. ${bulk ? "Stok sebelumnya otomatis dari update stok terakhir; item dari PO Bulk Order batch ini otomatis muncul." : "Stock awal diisi di menu Stock Awal."}</p>`;
+       <p class="hint" style="padding:0 18px">Pemakaian merah berarti stok yang diisi lebih besar dari stok yang tersedia; cek kembali angkanya. ${bulk ? "Stok sebelumnya otomatis dari update stok terakhir; item dari PO Bulk Order batch ini otomatis muncul." : "Stock awal = Stock Akhir batch sebelumnya (input Stock Awal hanya sekali, di batch pertama)."}</p>`;
 }
 function stkUpdateRow(i) {
   const w = S.stkDraft[stkId(S.branch, S.stkBatch)]; const r = w.rows[i]; const c = stkCalc(w, r); const tr = document.querySelector(`[data-skrow="${i}"]`); if (!tr) return;
@@ -519,7 +546,8 @@ function rcData(inp) {
   // stok
   const stk = S.stock[stkId(branch, batch)]; const awal = z(), sisa = z(), pakaiStok = { v: 0 };
   let hasAwal = false, hasSisa = false;
-  (stk ? stk.items : []).forEach(i => { const col = rcCol(i.kategori); if (col === null) return; const p = num(i.price); if (num(i.prevQty)) { awal[col] += num(i.prevQty) * p; hasAwal = true; } if (i.curQty !== "" && i.curQty !== undefined) { sisa[col] += num(i.curQty) * p; hasSisa = true; } if (i.usedQty !== "" && i.usedQty !== undefined) pakaiStok.v += num(i.usedQty) * p; });
+  stkAwalItems(branch, batch).items.forEach(i => { const col = rcCol(i.kategori); if (col === null) return; if (i.qty) { awal[col] += i.qty * i.price; hasAwal = true; } });
+  (stk ? stk.items : []).forEach(i => { const col = rcCol(i.kategori); if (col === null) return; const p = num(i.price); if (i.curQty !== "" && i.curQty !== undefined) { sisa[col] += num(i.curQty) * p; hasSisa = true; } if (i.usedQty !== "" && i.usedQty !== undefined) pakaiStok.v += num(i.usedQty) * p; });
   const sum = o => RC_COLS.reduce((s, c) => s + o[c], 0);
   const porsi = rcBoxOf(inp.branch, inp.batch) ?? 0, avg = num(inp.avgPrice), food = num(inp.foodCost);
   const tAwal = sum(awal), tSisa = sum(sisa);
@@ -700,12 +728,12 @@ async function openPoDetail(key) {
   const draw = PH => {
     const total = bills.reduce((s, b) => s + num(b.total), 0);
     let h = `<div class="dl"><div><span>No PO</span><b>${esc(po)}</b></div><div><span>No GR</span>${grs.length ? esc(grs.join(", ")) : "—"}</div><div><span>Branch</span>${esc(b0.branch || "—")}</div><div><span>Batch</span>${esc(bFull(b0.batch) || "—")}</div><div><span>Supplier</span>${esc(who_(b0))}</div><div><span>Order</span>${kindOf(b0) === "bulk" ? "Bulk · " + esc(b0.orderType || "Bahan Baku") : "Regular"}</div><div><span>Total</span><b>${rp(total)}</b></div></div>`;
-    h += `<div class="tw"><table><thead><tr><th>No GR</th><th>Tgl kedatangan</th><th>Item Name</th><th class="n">Qty</th><th>UOM</th><th class="n">Harga (Rp)</th><th class="n">Jumlah (Rp)</th><th>Foto</th><th>Status bayar</th></tr></thead><tbody>`;
+    h += `<div class="tw"><table><thead><tr><th>No GR</th><th>Tgl kedatangan</th><th>Item Name</th><th class="n">Qty</th><th>UOM</th><th class="n">Harga (Rp)</th><th class="n">Jumlah (Rp)</th><th>Foto item</th><th>Status bayar</th></tr></thead><tbody>`;
     bills.forEach(b => { const p = (PH && PH[b.whGr]) || {}, its = b.items || [];
       its.forEach((i, ix) => { const imgs = (p.items || {})[String(i.desc || "").trim().toLowerCase()] || [];
         h += `<tr${ix === 0 ? ' class="grp-first"' : ""}>${ix === 0 ? `<td rowspan="${its.length}" style="white-space:nowrap;vertical-align:top"><b>${esc(b.whGr || b.no)}</b>${p.invoice ? `<div><a href="${esc(p.invoice)}" target="_blank" rel="noopener" class="ph-link">🧾 Invoice</a></div>` : ""}</td><td rowspan="${its.length}" style="white-space:nowrap;vertical-align:top">${b.arrival ? fmtDate(b.arrival) : "—"}</td>` : ""}
           <td><b>${esc(i.desc)}</b>${i.kategori ? `<div class="hint">${esc(i.kategori)}</div>` : ""}</td><td class="n">${fmtQty(i.qty)}</td><td>${esc(i.uom || "")}</td><td class="n">${fmt(i.price)}</td><td class="n">${fmt(i.amount)}</td>
-          <td>${PH ? grPhotoLinks("", imgs) : '<span class="muted">memuat…</span>'}</td>${ix === 0 ? `<td rowspan="${its.length}" style="vertical-align:top">${statusPill(b)}<div><button class="btn sm" data-txn="${b.id}" style="margin-top:4px">Detail</button></div></td>` : ""}</tr>`; }); });
+          <td>${PH ? grItemPhotos(imgs) || '<span class="muted">—</span>' : '<span class="muted">memuat…</span>'}</td>${ix === 0 ? `<td rowspan="${its.length}" style="vertical-align:top">${statusPill(b)}<div><button class="btn sm" data-txn="${b.id}" style="margin-top:4px">Detail</button></div></td>` : ""}</tr>`; }); });
     h += `<tr class="tot"><td colspan="6">Total ${bills.reduce((s, b) => s + (b.items || []).length, 0)} item dari ${bills.length} GR</td><td class="n">${fmt(total)}</td><td colspan="2"></td></tr></tbody></table></div>`;
     if (b0.whPo) h += `<div class="formfoot"><span class="sum"></span><button class="btn" data-whpo="${esc(b0.whPo)}">Buka PO Warehouse</button></div>`;
     return h;
@@ -1063,44 +1091,44 @@ function paySupData() {
     const d = a.dates.get(r.x.date) || { date: r.x.date, total: 0, list: [] }; d.total += num(r.x.total); d.list.push(r); a.dates.set(r.x.date, d); m.set(r.sup, a); });
   return { rows, sups: [...m.values()].sort((a, b) => b.total - a.total) };
 }
+const PS_COLS = [["date", "Tanggal bayar"], ["sup", "Supplier"], ["no", "No Payment"], ["po", "No PO"], ["gr", "No GR"], ["amt", "Nominal (Rp)"]];
+function paySupSorted() {
+  const ps = payStatePs(), { rows } = paySupData(), k = (ps.sort || {}).k || "date", dir = (ps.sort || {}).dir || (k === "date" || k === "amt" ? -1 : 1);
+  const val = r => k === "date" ? r.x.date : k === "sup" ? r.sup.toLowerCase() : k === "no" ? r.x.no : k === "po" ? r.po : k === "gr" ? r.gr : num(r.x.total);
+  return { rows: rows.slice().sort((a, b) => { const va = val(a), vb = val(b); const c = typeof va === "number" ? va - vb : String(va).localeCompare(String(vb), "id", { numeric: true });
+    return c * dir || a.x.date.localeCompare(b.x.date) * -1 || a.sup.localeCompare(b.sup) || a.x.no.localeCompare(b.x.no); }), k, dir };
+}
 function vPaySupplier() {
-  const ps = payStatePs(), { rows, sups } = paySupData(), total = rows.reduce((s, r) => s + num(r.x.total), 0), kpi = kpiCard;
-  const days = new Set(rows.map(r => r.x.date)).size;
-  const body = sups.map((a, i) => { const open = !!ps.open[a.sup];
-    let h = `<tr class="sec click" data-psup="${esc(a.sup)}"><td><span class="caret">${open ? "▾" : "▸"}</span> <b>${esc(a.sup)}</b></td><td>${a.dates.size} tanggal</td><td class="n">${a.n}</td><td class="n"><b>${fmt(a.total)}</b></td><td class="n">${total ? (a.total / total * 100).toFixed(1) + "%" : "—"}</td></tr>`;
-    if (open) [...a.dates.values()].sort((p, q) => q.date.localeCompare(p.date)).forEach(d => {
-      h += `<tr><td style="padding-left:30px">${fmtDate(d.date)}</td><td colspan="2"><div class="ps-list">${d.list.map(r => `<span class="click ps-pay" data-txn="${r.x.id}" title="${esc(r.x.branch || "")}"><b>${esc(r.x.no)}</b> · PO ${esc(r.po)} · GR ${esc(r.gr)} · ${fmt(r.x.total)}</span>`).join("")}</div></td><td class="n">${fmt(d.total)}</td><td></td></tr>`; });
-    return h; }).join("");
+  const ps = payStatePs(), { rows, k, dir } = paySupSorted(), total = rows.reduce((s, r) => s + num(r.x.total), 0), kpi = kpiCard;
+  const sups = new Set(rows.map(r => r.sup)).size, days = new Set(rows.map(r => r.x.date)).size;
+  const pr = pgRows("pssup", JSON.stringify([ps.from, ps.to, ps.ord, ps.q, ps.sort, S.branch]), rows);
+  const th = ([key, l]) => `<th class="sortable${key === "amt" ? " n" : ""}" data-pssort="${key}" title="Urutkan">${l} <span class="caret">${k === key ? (dir > 0 ? "▲" : "▼") : "↕"}</span></th>`;
   return `<section class="panel"><div class="body row" style="gap:14px">
       <span class="row" style="gap:6px"><label for="psFrom" class="muted">Tanggal bayar</label><input type="date" id="psFrom" value="${esc(ps.from)}"><span class="muted">s/d</span><input type="date" id="psTo" value="${esc(ps.to)}"></span>
       <span class="row" style="gap:6px"><label for="psOrd" class="muted">Order</label><select id="psOrd"><option value="">Regular + Bulk</option><option value="single" ${ps.ord === "single" ? "selected" : ""}>Regular</option><option value="bulk" ${ps.ord === "bulk" ? "selected" : ""}>Bulk</option></select></span>
-      <span class="row" style="gap:6px;flex:1"><label for="psQ" class="muted">Cari</label><input type="search" id="psQ" value="${esc(ps.q)}" placeholder="Supplier, No PO, No GR, kode bayar" style="flex:1;min-width:180px"></span>
+      <span class="row" style="gap:6px;flex:1"><label for="psQ" class="muted">Cari</label><input type="search" id="psQ" value="${esc(ps.q)}" placeholder="Supplier, No Payment, No PO, No GR" style="flex:1;min-width:180px"></span>
     </div></section>
   <section class="kpis" style="grid-template-columns:repeat(3,minmax(0,1fr))">
     ${kpi("", "Total dibayar", rp(total), (ps.from ? fmtDate(ps.from) : "awal") + " – " + (ps.to ? fmtDate(ps.to) : "sekarang"), "coin")}
-    ${kpi("", "Supplier", String(sups.length), rows.length + " pembayaran", "buy")}
+    ${kpi("", "Supplier", String(sups), rows.length + " pembayaran", "buy")}
     ${kpi("", "Hari pembayaran", String(days), days ? "rata-rata " + rp(total / days) + " / hari" : "—", "ok")}
   </section>
-  <section class="panel"><header><h2>Pembayaran per supplier</h2><span class="hint">Klik supplier untuk lihat rincian per tanggal bayar; klik kode bayar untuk detail.</span>
-      <button class="btn" id="psAll">${sups.length && sups.every(a => ps.open[a.sup]) ? "Tutup semua" : "Buka semua"}</button><button class="btn" id="psXlsx">Unduh Excel</button></header>
-    ${sups.length ? `<div class="tw"><table><thead><tr><th>Supplier / Tanggal bayar</th><th>Rincian</th><th class="n">Pembayaran</th><th class="n">Jumlah (Rp)</th><th class="n">Porsi</th></tr></thead><tbody>${body}<tr class="tot"><td colspan="2">Total ${sups.length} supplier</td><td class="n">${rows.length}</td><td class="n">${fmt(total)}</td><td></td></tr></tbody></table></div>` : '<div class="empty">Belum ada pembayaran di rentang tanggal ini.</div>'}
+  <section class="panel"><header><h2>Summary pembayaran per supplier</h2><span class="hint">Klik judul kolom untuk mengurutkan; klik baris untuk detail pembayaran.</span><button class="btn" id="psXlsx">Unduh Excel</button></header>
+    ${rows.length ? `<div class="tw"><table><thead><tr>${PS_COLS.map(th).join("")}</tr></thead><tbody>${pr.rows.map(r => `<tr class="click" data-txn="${r.x.id}"><td style="white-space:nowrap">${fmtDate(r.x.date)}</td><td><b>${esc(r.sup)}</b></td><td style="white-space:nowrap">${esc(r.x.no)}</td><td style="white-space:nowrap">${esc(r.po)}</td><td style="white-space:nowrap">${esc(r.gr)}</td><td class="n">${fmt(r.x.total)}</td></tr>`).join("")}
+      <tr class="tot"><td colspan="5">Total ${rows.length} pembayaran · ${sups} supplier</td><td class="n">${fmt(total)}</td></tr></tbody></table></div>${pr.pager}` : '<div class="empty">Belum ada pembayaran di rentang tanggal ini.</div>'}
   </section>`;
 }
 function downloadPaySup() {
-  const ps = payStatePs(), { rows, sups } = paySupData();
+  const ps = payStatePs(), { rows } = paySupSorted();
   if (!rows.length) return toast("Tidak ada data untuk diunduh.");
-  const rekap = { name: "Rekap supplier", cols: [["Supplier", "", 34], ["Jumlah tanggal bayar", "num", 18], ["Pembayaran", "num", 12], ["Total dibayar", "money", 18]], rows: sups.map(a => [a.sup, a.dates.size, a.n, a.total]) };
-  const perTgl = { name: "Per tanggal bayar", cols: [["Supplier", "", 34], ["Tanggal bayar", "date", 14], ["Pembayaran", "num", 12], ["Jumlah", "money", 18]], rows: sups.flatMap(a => [...a.dates.values()].sort((p, q) => p.date.localeCompare(q.date)).map(d => [a.sup, d.date, d.list.length, d.total])) };
-  const rinci = { name: "Rincian", cols: [["Tanggal bayar", "date", 14], ["Kode bayar", "", 14], ["Supplier", "", 34], ["Branch", "", 16], ["Order", "", 10], ["No PO", "", 20], ["No GR", "", 20], ["Jenis", "", 14], ["Jumlah", "money", 16]],
-    rows: rows.slice().sort((a, b) => a.x.date.localeCompare(b.x.date) || a.sup.localeCompare(b.sup)).map(r => [r.x.date, r.x.no, r.sup, r.x.branch || "", kindOf(r.x) === "bulk" ? "Bulk" : "Regular", r.po, r.gr, r.x.payType || "Full Payment", num(r.x.total)]) };
-  saveXlsx("Summary_pembayaran_supplier_" + (ps.from || "awal") + "_sd_" + (ps.to || "sekarang") + ".xlsx", buildXlsxBook([rekap, perTgl, rinci]));
+  saveXlsx("Summary_pembayaran_supplier_" + (ps.from || "awal") + "_sd_" + (ps.to || "sekarang") + ".xlsx", buildXlsxBook([{ name: "Summary pembayaran", cols: [["Tanggal bayar", "date", 14], ["Supplier", "", 34], ["No Payment", "", 14], ["No PO", "", 22], ["No GR", "", 24], ["Nominal", "money", 16]],
+    rows: rows.map(r => [r.x.date, r.sup, r.x.no, r.po, r.gr, num(r.x.total)]) }]));
 }
 document.addEventListener("click", e => {
-  const el = e.target.closest && e.target.closest("[data-paytab],[data-psup],#psAll,#psXlsx"); if (!el) return;
+  const el = e.target.closest && e.target.closest("[data-paytab],[data-pssort],#psXlsx"); if (!el) return;
   if (el.dataset.paytab) { S.payTab = el.dataset.paytab; return render(); }
   const ps = payStatePs();
-  if (el.dataset.psup !== undefined) { ps.open[el.dataset.psup] = !ps.open[el.dataset.psup]; return render(); }
-  if (el.id === "psAll") { const { sups } = paySupData(), all = sups.every(a => ps.open[a.sup]); ps.open = {}; if (!all) sups.forEach(a => { ps.open[a.sup] = true; }); return render(); }
+  if (el.dataset.pssort) { const k = el.dataset.pssort, cur = ps.sort || { k: "date", dir: -1 }; ps.sort = cur.k === k ? { k, dir: -(cur.dir || 1) } : { k, dir: k === "date" || k === "amt" ? -1 : 1 }; return render(); }
   if (el.id === "psXlsx") return downloadPaySup();
 });
 document.addEventListener("change", e => { const id = e.target.id; if (!["psFrom", "psTo", "psOrd"].includes(id)) return; const ps = payStatePs();
@@ -1284,7 +1312,7 @@ function formHtml() {
   const t = F.type; const kasF = a => a.kas; let h = '<div class="fgrid">';
   const ro = 'readonly class="auto" tabindex="-1"';
   // Bayar tagihan: hanya nominal & keterangan yang bisa diubah
-  if (t === "billpay") h += fld("Tanggal bayar *", inp("date", "date", 'required title="Tanggal uang dibayarkan ke supplier"')) + fld("Branch", `<input id="f_branchShow" value="${esc(F.branch)}" ${ro}>`) + fld("Kode bayar", `<input id="f_noShow" value="${esc(F.no)}" ${ro} title="Kode final (OUT + tahun bulan + urut) dibuat otomatis saat simpan">`);
+  if (t === "billpay") h += fld("Tanggal bayar *", inp("date", "date", `required min="${todayStr()}" title="Tanggal uang dibayarkan ke supplier (hari ini atau setelahnya)"`)) + fld("Branch", `<input id="f_branchShow" value="${esc(F.branch)}" ${ro}>`) + fld("Kode bayar", `<input id="f_noShow" value="${esc(F.no)}" ${ro} title="Kode final (OUT + tahun bulan + urut) dibuat otomatis saat simpan">`);
   else h += fld('<span>Tanggal</span>', inp("date", "date", "required")) + fld("Branch", sel("branch", '<option value="">— pilih branch —</option>' + myBranches().map(b => `<option ${b === F.branch ? "selected" : ""}>${b}</option>`).join(""))) + fld(t === "bill" ? "No. PO" : "No. bukti", inp("no"));
   if (t === "invoice") h += fld("Pelanggan", sel("contactId", contactOpts(["Pelanggan"], F.contactId))) + fld("Jatuh tempo", inp("due", "date"));
   if (t === "bill") h += `<datalist id="vendorList">${[...new Set([...S.master.vendors, ...S.contacts.filter(c => c.kind !== "Pelanggan").map(c => c.name)])].sort((a, b) => a.localeCompare(b)).map(v => `<option value="${esc(v)}"></option>`).join("")}</datalist>` + fld("Supplier", inp("supplier", "text", 'list="vendorList" placeholder="Ketik atau pilih vendor" autocomplete="off"')) + fld("Batch", sel("batch", '<option value="">— pilih batch —</option>' + allowedBatches().map(b => `<option value="${esc(b)}" ${b === F.batch ? "selected" : ""}>${esc(bFull(b) + (batchRangeShort(b) ? " (" + batchRangeShort(b) + ")" : ""))}</option>`).join(""))) + fld("Jenis pembayaran", sel("payType", PAY_TYPES.map(p => `<option value="${p.key}" ${p.key === F.payType ? "selected" : ""}>${p.key}</option>`).join(""))) + (F.kind === "bulk" ? fld("Tipe order", sel("orderType", ORDER_TYPES.map(k => `<option ${k === F.orderType ? "selected" : ""}>${k}</option>`).join(""))) : "");
@@ -1386,6 +1414,7 @@ function updateTotals() {
 function buildTxn() {
   const t = F.type; const L = []; const dr = (acct, v, memo = "") => { if (round(v)) L.push({ acct, debit: round(v), credit: 0, memo }); }; const cr = (acct, v, memo = "") => { if (round(v)) L.push({ acct, debit: 0, credit: round(v), memo }); };
   if (!F.date) throw t === "billpay" ? "Isi tanggal bayar." : "Isi tanggal transaksi.";
+  if (t === "billpay" && F.date < todayStr()) throw "Tanggal bayar tidak boleh mundur (minimal hari ini).";
   if (!myBranches().includes(F.branch)) throw "Pilih branch.";
   if (!F.no.trim()) throw t === "bill" ? "Isi No. PO." : "Isi nomor bukti.";
   if (S.txns.some(x => x.no === F.no.trim())) throw (t === "bill" ? "No. PO " : "Nomor bukti ") + F.no + " sudah dipakai. Ganti nomornya.";

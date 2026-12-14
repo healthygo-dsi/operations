@@ -138,29 +138,40 @@ function homePeriod() {
 }
 function homeCostCalc(batches, data) {
   const set = new Set(batches), lc = s => String(s || "").trim().toLowerCase(), m = new Map();
-  const get = br => { const k = lc(br); if (!m.has(k)) m.set(k, { branch: br, box: 0, direct: 0, indirect: 0, mw: 0, out: 0, ret: 0, waste: 0, tgW: 0, tgBox: 0, avW: 0, avBox: 0 }); return m.get(k); };
+  const get = br => { const k = lc(br); if (!m.has(k)) m.set(k, { branch: br, box: 0, direct: 0, indirect: 0, mw: 0, out: 0, ret: 0, waste: 0, tgW: 0, tgBox: 0, avW: 0, avBox: 0, pakai: 0, nAudit: 0, nSys: 0, bb: new Map() }); return m.get(k); };
+  const bbOf = (br, b) => { const x = get(br); if (!x.bb.has(b)) x.bb.set(b, { direct: 0, mw: 0, out: 0, ret: 0 }); return x.bb.get(b); };
   const boxBB = new Map();
   (data.box || []).forEach(([br, b, q]) => { if (!set.has(b)) return; get(br).box += num(q); boxBB.set(lc(br) + "|" + b, num(q)); });
-  (data.stk || []).forEach(([br, b, o, r, w, ti]) => { if (!set.has(b)) return; const x = get(br); x.out += num(o); x.ret += num(r); x.waste += num(w); x.mw += num(ti); });
+  (data.stk || []).forEach(([br, b, o, r, w, ti]) => { if (!set.has(b)) return; const x = get(br); x.out += num(o); x.ret += num(r); x.waste += num(w); x.mw += num(ti); const y = bbOf(br, b); y.out += num(o); y.ret += num(r); y.mw += num(ti); });
   // direct cost DC: GR Bulk branch DC (sudah datang)
   let dcDirect = 0;
   S.txns.forEach(t => { if (t.type === "bill" && t.branch === "DC" && set.has(t.batch) && (!t.whGr || t.arrival)) (t.items || []).forEach(i => { if (rcCol(i.kategori) !== null) dcDirect += num(i.amount); }); });
   // direct & indirect cost: PO Regular batch ini, GR dihitung setelah tanggal kedatangan diisi (sama dengan Cost Recap)
   S.txns.forEach(t => { if (t.type !== "bill" || kindOf(t) !== "single" || !set.has(t.batch) || (t.whGr && !t.arrival) || !t.branch || t.branch === "DC") return;
-    const x = get(t.branch); (t.items || []).forEach(i => { const a = num(i.amount); if (rcCol(i.kategori) === null) x.indirect += a; else x.direct += a; }); });
+    const x = get(t.branch); (t.items || []).forEach(i => { const a = num(i.amount); if (rcCol(i.kategori) === null) x.indirect += a; else { x.direct += a; bbOf(t.branch, t.batch).direct += a; } }); });
+  Object.values(S.stock || {}).forEach(v => { if (v && v.kind !== "bulk" && set.has(v.batch) && v.branch && v.branch !== "DC" && stkHasAkhir(v)) bbOf(v.branch, v.batch); });
+  // pemakaian: hasil stok opname Audit (Stock Awal + direct cost + kiriman MW − Stock Akhir); bila Stock Akhir audit belum diisi, sementara pakai Out − Return sistem
+  for (const x of m.values()) for (const [b, y] of x.bb) {
+    const ak = (S.stock || {})[stkId(x.branch, b, "single")] || Object.values(S.stock || {}).find(v => v && lc(v.branch) === lc(x.branch) && v.batch === b && v.kind !== "bulk");
+    if (stkHasAkhir(ak)) {
+      const val = list => list.reduce((s, i) => rcCol(i.kategori) === null ? s : s + num(i.qty) * num(i.price), 0);
+      const awal = val(stkAwalItems(ak.branch, b).items), akhir = val(ak.items.filter(i => i.curQty !== "" && i.curQty != null).map(i => ({ kategori: i.kategori, qty: i.curQty, price: i.price })));
+      x.pakai += awal + y.direct + y.mw - akhir; x.nAudit++;
+    } else { x.pakai += y.out - y.ret; if (y.out || y.ret || y.direct) x.nSys++; }
+  }
   // target cost/box & avg price dari Cost Recap (batch tanpa isian memakai isian terakhir branch itu), ditimbang jumlah box
   for (const x of m.values()) for (const b of batches) {
     const bx = boxBB.get(lc(x.branch) + "|" + b) || 0, inp = rcInputs(x.branch, b), tg = RC_COLS.reduce((s, c) => s + num((inp.targets || {})[c]), 0), av = num(inp.avgPrice);
     const w = bx || (batches.length === 1 ? 1 : 0);
     if (tg && w) { x.tgW += tg * w; x.tgBox += w; } if (av && w) { x.avW += av * w; x.avBox += w; }
   }
-  const fin = x => { x.pakai = x.out - x.ret; x.dTot = x.direct + x.mw; x.target = x.tgBox ? x.tgW / x.tgBox : 0; x.avg = x.avBox ? x.avW / x.avBox : 0;
+  const fin = x => { x.src = x.nAudit && !x.nSys ? "audit" : x.nAudit ? "campuran" : "sistem"; x.dTot = x.direct + x.mw; x.target = x.tgBox ? x.tgW / x.tgBox : 0; x.avg = x.avBox ? x.avW / x.avBox : 0;
     x.fcBox = x.box ? x.pakai / x.box : null; x.wsBox = x.box ? x.waste / x.box : null; x.actBox = x.box ? (x.direct + x.mw + x.indirect) / x.box : null;
     x.pFc = x.fcBox != null && x.avg ? x.fcBox / x.avg : null; x.pCost = x.actBox != null && x.avg ? x.actBox / x.avg : null;
     x.status = x.fcBox == null || !x.target ? "" : x.fcBox > x.target ? "over" : "ok"; return x; };
   m.delete("dc"); const rows = [...m.values()].map(fin);
-  const T = fin(rows.reduce((t, x) => { ["box", "direct", "indirect", "mw", "out", "ret", "waste", "tgW", "tgBox", "avW", "avBox"].forEach(k => t[k] += x[k]); return t; },
-    { branch: "Semua branch", box: 0, direct: 0, indirect: 0, mw: 0, out: 0, ret: 0, waste: 0, tgW: 0, tgBox: 0, avW: 0, avBox: 0 }));
+  const T = fin(rows.reduce((t, x) => { ["box", "direct", "indirect", "mw", "out", "ret", "waste", "tgW", "tgBox", "avW", "avBox", "pakai", "nAudit", "nSys"].forEach(k => t[k] += x[k]); return t; },
+    { branch: "Semua branch", box: 0, direct: 0, indirect: 0, mw: 0, out: 0, ret: 0, waste: 0, tgW: 0, tgBox: 0, avW: 0, avBox: 0, pakai: 0, nAudit: 0, nSys: 0 }));
   return { rows, T, dcDirect, by: br => m.get(lc(br)) };
 }
 const pctS = v => v == null ? "—" : (v * 100).toLocaleString("id-ID", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%";
@@ -273,7 +284,7 @@ function vHomeCost() {
         ${ki("Total box", fmt(X.box), cmp(X.box, Xp && Xp.box, fmt, false))}
         ${ki("Direct cost", rpR(X.dTot), (X.mw ? "Regular " + hdRp(X.direct) + " · dari Mini Warehouse " + hdRp(X.mw) + " · " : "") + cmp(X.dTot, Xp && Xp.dTot, v => hdRp(v)))}
         ${!hb ? ki("Direct cost DC", rpR(C0.dcDirect), "pembelian Bulk DC (CK Bumbu) · " + cmp(C0.dcDirect, P.prev.length ? Cp.dcDirect : null, v => hdRp(v))) : ""}
-        ${ki("Pemakaian", rpR(X.pakai), "Out − Return · " + cmp(X.pakai, Xp && Xp.pakai, v => hdRp(v)))}
+        ${ki("Pemakaian", rpR(X.pakai), (X.src === "audit" ? "Stok opname audit" : X.src === "campuran" ? "Audit + sementara Out − Return (" + X.nSys + " belum diaudit)" : "Sementara Out − Return (stok audit belum diisi)") + " · " + cmp(X.pakai, Xp && Xp.pakai, v => hdRp(v)))}
         ${ki("Target cost/box", X.target ? rpR(X.target) : "—", X.target ? "dari Cost Recap" : "isi di Cost Recap")}
         ${ki("Food cost/box", rpBox(X.fcBox), cmp(X.fcBox, Xp && Xp.fcBox, rpR), X.status === "over" ? "bad" : "")}
         ${ki("% Food cost", pctS(X.pFc), X.avg ? "food cost/box ÷ avg price " + rpR(X.avg) : "isi avg price di Cost Recap")}

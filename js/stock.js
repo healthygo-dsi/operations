@@ -36,8 +36,10 @@ const grPhotoLinks = (inv, imgs) => { imgs = [...new Set(imgs || [])];
     + imgs.slice(0, 6).map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener" class="ph-link">📷 ${imgs.length > 1 ? "Foto " + (i + 1) : "Foto item"}</a>`).join("")
     + (imgs.length > 6 ? `<span class="muted">+${imgs.length - 6}</span>` : "");
   return h ? `<span class="ph-links">${h}</span>` : '<span class="muted">—</span>'; };
+// foto item dilipat: baru muncul saat diklik
+const grItemPhotos = imgs => { imgs = [...new Set(imgs || [])]; return imgs.length ? `<details class="ph-item"><summary>📷 ${imgs.length} foto item</summary>${grPhotoLinks("", imgs)}</details>` : ""; };
 const grPhotoCell = (p, item) => { if (!p) return '<span class="muted">—</span>'; const imgs = (p.items || {})[String(item || "").trim().toLowerCase()] || [];
-  return grPhotoLinks(p.invoice, imgs); };
+  return (p.invoice ? grPhotoLinks(p.invoice, []) : "") + grItemPhotos(imgs) || '<span class="muted">—</span>'; };
 // lokasi stok: dapur branch, Mini Warehouse branch ("MW <branch>"), atau DC. '' = semua dapur, '@mw' = semua Mini Warehouse
 const stkLoc = () => S.branch === "DC" ? "DC" : (S.stk.site === "mw" ? (S.branch ? "MW " + S.branch : "@mw") : S.branch);
 const stkLocLabel = (l = stkLoc()) => l === "" ? "semua branch" : l === "@mw" ? "semua Mini Warehouse" : l;
