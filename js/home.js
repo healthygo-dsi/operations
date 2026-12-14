@@ -89,7 +89,7 @@ S.hst = { key: "", data: null, loading: false };
 S.hmon = { key: "", data: null, loading: false };
 function homeMoney(from, to) {
   if (!S.db || !S.db.poMoney) return null;
-  const key = [from, to || "", homeBranch()].join("|");
+  const key = [from, to || "", homeBranch(), S.hBis || ""].join("|");
   if (S.hmon.key === key && S.hmon.data) return S.hmon.data;
   if (!S.hmon.loading || S.hmon.want !== key) {
     S.hmon.loading = true; S.hmon.want = key;
@@ -100,11 +100,21 @@ function homeMoney(from, to) {
 }
 // Main Dashboard punya filter branch sendiri; default semua branch
 const homeBranch = () => seesAll() ? (S.hBranch || "") : ((S.me && S.me.branch) || "");
+// filter bisnis Main Dashboard ('' = semua bisnis), terlepas dari bisnis yang sedang diproses di header
+const homeTx = () => (S.txnsAll || S.txns || []).filter(t => bisMatch(t.bisnis, S.hBis));
+function homeBranchOpts(cur) {
+  const o = (v, l) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(l)}</option>`;
+  if (!seesAll()) return o(cur, cur || "—");
+  const list = (S.branchDocs || []).filter(b => b.active !== false && (!S.hBis || (b.bisnis || ["HG"]).includes(S.hBis))).map(b => b.name);
+  return o("", "Semua branch") + list.map(b => o(b, b)).join("");
+}
+const homeBisSel = () => `<span class="row" style="gap:6px"><label for="hBis" class="muted">Bisnis</label><select id="hBis"><option value="">Semua bisnis</option>${Object.entries(BISNIS).map(([k, l]) => `<option value="${k}" ${S.hBis === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></span>`;
+document.addEventListener("change", e => { if (e.target.id !== "hBis") return; S.hBis = e.target.value; S.hBranch = ""; render(); });
 const _homeRender0 = render;
 render = function () { _homeRender0.apply(this, arguments); const b = document.getElementById("branch"); if (b && b.closest(".period")) b.closest(".period").style.display = S.view === "home" ? "none" : ""; const tv = document.getElementById("hTv"); if (tv) tv.hidden = S.view !== "home"; };
 function homeLoadStatus(from, to) {
   if (!S.db || !S.db.whStatusCounts) return;
-  const key = [from, to || "", homeBranch()].join("|");
+  const key = [from, to || "", homeBranch(), S.hBis || ""].join("|");
   if (S.hst.loading || (S.hst.key === key && S.hst.data)) return;
   S.hst.loading = true;
   S.db.whStatusCounts(from, to, homeBranch()).then(d => { S.hst.data = d; S.hst.key = key; }).catch(() => { S.hst.data = {}; S.hst.key = key; })
@@ -116,7 +126,7 @@ S.hcost = { key: "", data: null, loading: false, want: "" };
 S.hMap = S.hMap || null;   // viewBox peta {x, y, w, h}
 function homeCostData(batches) {
   if (!S.db || !S.db.homeCost || !batches.length) return null;
-  const key = batches.join(",");
+  const key = batches.join(",") + "|" + (S.hBis || "");
   if (S.hcost.key === key && S.hcost.data) return S.hcost.data;
   if (!S.hcost.loading || S.hcost.want !== key) {
     S.hcost.loading = true; S.hcost.want = key;
@@ -139,7 +149,7 @@ function homePeriod() {
 function homeCostCalc(batches, data) {
   const set = new Set(batches), lc = s => String(s || "").trim().toLowerCase(), m = new Map();
   // kunci = lokasi (HG: "CK Kapuk", BK: "BK CK Kapuk") supaya bisnis tidak tercampur
-  const get = br => { const k = lc(br); if (!m.has(k)) { const sp = locSplit(br); m.set(k, { loc: br, base: sp.branch, bis: sp.bisnis, branch: isAllBis() ? sp.branch + " · " + sp.bisnis : sp.branch, box: 0, direct: 0, indirect: 0, mw: 0, out: 0, ret: 0, waste: 0, tgW: 0, tgBox: 0, avW: 0, avBox: 0, pakai: 0, nAudit: 0, nSys: 0, bb: new Map() }); } return m.get(k); };
+  const get = br => { const k = lc(br); if (!m.has(k)) { const sp = locSplit(br); m.set(k, { loc: br, base: sp.branch, bis: sp.bisnis, branch: !S.hBis ? sp.branch + " · " + sp.bisnis : sp.branch, box: 0, direct: 0, indirect: 0, mw: 0, out: 0, ret: 0, waste: 0, tgW: 0, tgBox: 0, avW: 0, avBox: 0, pakai: 0, nAudit: 0, nSys: 0, bb: new Map() }); } return m.get(k); };
   const bbOf = (br, b) => { const x = get(br); if (!x.bb.has(b)) x.bb.set(b, { direct: 0, mw: 0, out: 0, ret: 0 }); return x.bb.get(b); };
   const boxBB = new Map();
   (data.box || []).forEach(([br, b, q]) => { if (!set.has(b)) return; get(br).box += num(q); boxBB.set(lc(br) + "|" + b, num(q)); });
@@ -147,11 +157,12 @@ function homeCostCalc(batches, data) {
   (data.stk || []).forEach(([br, b, o, r, w, ti, tt]) => { if (!set.has(b)) return; const x = get(br), net = num(ti) - num(tt); x.out += num(o); x.ret += num(r); x.waste += num(w); x.mw += net; const y = bbOf(br, b); y.out += num(o); y.ret += num(r); y.mw += net; });
   // direct cost DC: GR Bulk branch DC (sudah datang)
   let dcDirect = 0;
-  S.txns.forEach(t => { if (t.type === "bill" && t.branch === "DC" && set.has(t.batch) && (!t.whGr || t.arrival)) (t.items || []).forEach(i => { if (rcCol(i.kategori) !== null) dcDirect += num(i.amount); }); });
+  const TXS = homeTx();
+  TXS.forEach(t => { if (t.type === "bill" && t.branch === "DC" && set.has(t.batch) && (!t.whGr || t.arrival)) (t.items || []).forEach(i => { if (rcCol(i.kategori) !== null) dcDirect += num(i.amount); }); });
   // direct & indirect cost: PO Regular batch ini, GR dihitung setelah tanggal kedatangan diisi (sama dengan Cost Recap)
-  S.txns.forEach(t => { if (t.type !== "bill" || kindOf(t) !== "single" || !set.has(t.batch) || (t.whGr && !t.arrival) || !t.branch || t.branch === "DC") return;
+  TXS.forEach(t => { if (t.type !== "bill" || kindOf(t) !== "single" || !set.has(t.batch) || (t.whGr && !t.arrival) || !t.branch || t.branch === "DC") return;
     const L = locOf(t.branch, t.bisnis || "HG"), x = get(L); (t.items || []).forEach(i => { const a = num(i.amount); if (rcCol(i.kategori) === null) x.indirect += a; else { x.direct += a; bbOf(L, t.batch).direct += a; } }); });
-  Object.values(S.stock || {}).forEach(v => { if (v && v.kind !== "bulk" && set.has(v.batch) && v.branch && v.branch !== "DC" && stkHasAkhir(v)) bbOf(locOf(v.branch, v.bisnis || "HG"), v.batch); });
+  Object.values(S.stock || {}).forEach(v => { if (v && v.kind !== "bulk" && bisMatch(v.bisnis, S.hBis) && set.has(v.batch) && v.branch && v.branch !== "DC" && stkHasAkhir(v)) bbOf(locOf(v.branch, v.bisnis || "HG"), v.batch); });
   // pemakaian: hasil stok opname Audit (Stock Awal + direct cost + kiriman MW − Stock Akhir); bila Stock Akhir audit belum diisi, sementara pakai Out − Return sistem
   for (const x of m.values()) for (const [b, y] of x.bb) {
     const ak = (S.stock || {})[stkId(x.base, b, "single", x.bis)] || Object.values(S.stock || {}).find(v => v && lc(v.branch) === lc(x.base) && (v.bisnis || "HG") === x.bis && v.batch === b && v.kind !== "bulk");
@@ -266,7 +277,7 @@ function vHomeCost() {
       <span style="flex:1"></span>
       <span class="row" style="gap:6px"><label for="hPer" class="muted">Periode</label><select id="hPer">${opt("batch", "Per batch", P.per)}${opt("month", "Per bulan", P.per)}</select>
         ${P.per === "month" ? `<select id="hMonth" aria-label="Bulan">${months.map(m => opt(m, monthLabel(m), S.hMonth || todayStr().slice(0, 7))).join("")}</select>` : batchPicker("hBatch", P.b, { list: BATCHES.filter(k => ((batchPeriod(k) || {}).start || "") <= todayStr()) })}</span>
-      <span class="row" style="gap:6px"><label for="hBranch" class="muted">Branch</label><select id="hBranch">${branchOptsHtml(hb, "Semua branch")}</select></span></section>`;
+      ${homeBisSel()}<span class="row" style="gap:6px"><label for="hBranch" class="muted">Branch</label><select id="hBranch">${homeBranchOpts(hb)}</select></span></section>`;
   if (!P.batches.length) return h + `<section class="panel"><div class="empty">Belum ada batch di periode ini (cek Master Batch).</div></section>`;
   if (!data) return h + `<section class="panel"><div class="empty">Memuat data biaya…</div></section>`;
   const C0 = homeCostCalc(P.batches, data), Cp = homeCostCalc(P.prev, data), pick = C => hb ? (C.by(hb) || null) : C.T;
@@ -324,7 +335,7 @@ function vHomeCost() {
 function vHomePo() {
   const scope = S.hScope || "period"; const [f, t] = monthRange(period());
   const inScope = x => scope === "all" || (x.date >= f && x.date <= t);
-  const allBills = S.txns.filter(x => x.type === "bill" && (!homeBranch() || x.branch === homeBranch()));
+  const allBills = homeTx().filter(x => x.type === "bill" && (!homeBranch() || x.branch === homeBranch()));
   const bills = allBills.filter(inScope);
   const sum = (l, fn) => l.reduce((s, x) => s + fn(x), 0);
   const paid = x => round(num(x.total) - outstanding(x));
@@ -357,7 +368,7 @@ function vHomePo() {
   const ki = (label, val, sub, b) => `<div class="hd-ki${b ? " click" : ""}"${b ? ` role="button" tabindex="0" title="Klik untuk rincian per PO" data-pmb="${b}" data-pmctx="home"` : ""}><span>${label}</span><b>${val}</b><small>${sub}</small></div>`;
   return `<section class="hd-top">${homeTabs()}<div><b>${esc(today)}</b><span class="muted"> · Batch berjalan </span><b>${esc(cur ? bFull(cur) : "—")}</b></div>
       <span style="flex:1"></span>
-      <span class="row" style="gap:6px"><label for="hBranch" class="muted">Branch</label><select id="hBranch">${branchOptsHtml(homeBranch(), "Semua branch")}</select></span>
+      ${homeBisSel()}<span class="row" style="gap:6px"><label for="hBranch" class="muted">Branch</label><select id="hBranch">${homeBranchOpts(homeBranch())}</select></span>
       <span class="row" style="gap:6px"><label for="hScope" class="muted">Cakupan</label><select id="hScope">${opt("period", "Periode " + monthLabel(period()), scope)}${opt("all", "Semua periode", scope)}</select></span>
       </section>
   <div class="hd-grid">

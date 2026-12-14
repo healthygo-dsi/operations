@@ -3,7 +3,11 @@
 // ---- multi-bisnis ----
 const BISNIS = { HG: "HealthyGo", BK: "Bekelin" };
 const curBis = () => (window.HG_BISNIS && window.HG_BISNIS.cur) || "HG";
-const isAllBis = () => curBis() === "ALL";
+const isAllBis = () => false;   // bisnis aktif di header selalu HG / BK; lintas bisnis hanya di filter Main Dashboard & Laporan
+// filter bisnis tampilan lintas bisnis: '' = semua bisnis
+const viewBis = () => S.view === "home" ? (S.hBis ?? "") : S.view === "report" ? (S.rpBis ?? "") : curBis();
+window.HG_VIEW_BIS = () => ["home", "report"].includes(S.view) ? (viewBis() || "ALL") : null;
+const bisMatch = (b, f) => !f || (b || "HG") === f;
 const bisLabel = b => b === "ALL" ? "Semua bisnis" : BISNIS[b] || b;
 // lokasi stok: HG tanpa awalan; bisnis lain diberi awalan ("BK CK Kapuk", "BK DC", "BK MW CK Kapuk")
 const locOf = (name, bis = curBis()) => !name || name === "@mw" || bis === "HG" || bis === "ALL" ? name : bis + " " + name;
@@ -389,7 +393,7 @@ function stkWorking(branch, batch) {
   if (S.stkDraft[id]) return S.stkDraft[id];
   const saved = S.stock[id];
   // Bulk: stok sebelumnya = update stok terakhir sebelum batch ini; Single: Stock Akhir batch sebelumnya
-  const prev = isBulk() ? Object.entries(S.stock).filter(([k, x]) => k.startsWith("BULK_") && x.branch === branch && batchNo(x.batch) > 0 && batchNo(x.batch) < batchNo(batch)).sort((a, b) => batchNo(b[1].batch) - batchNo(a[1].batch)).map(e => e[1])[0]
+  const prev = isBulk() ? Object.entries(S.stock).filter(([k, x]) => k.startsWith("BULK_") && x.branch === branch && (x.bisnis || "HG") === curBis() && batchNo(x.batch) > 0 && batchNo(x.batch) < batchNo(batch)).sort((a, b) => batchNo(b[1].batch) - batchNo(a[1].batch)).map(e => e[1])[0]
     : S.stock[stkId(branch, prevBatch(batch))];
   let rows = saved ? saved.items.map(r => ({ ...r })) : [];
   if (!saved && prev) rows = prev.items.filter(r => num(r.curQty) > 0).map(r => ({ name: r.name, uom: r.uom, kategori: r.kategori, sku: r.sku, prevQty: num(r.curQty), curQty: "", price: r.price }));
@@ -1833,7 +1837,8 @@ async function init() {
     if (meta) for (let i = 0; i < meta.chunks; i++) (docs["vendor_" + i]?.rows || []).forEach(r => rows.push([r.c, r.s, r.n, r.v, r.p, r.u]));
     buildMaster(rows, meta); scheduleRender();
   }, () => {});
-  scoped("txns").onSnapshot(s => { S.txns = s.docs.map(d => ({ ...d.data(), id: d.id })); done("t", s); if (!s.metadata.fromCache) syncCounters(); }, fail);
+  // S.txnsAll = semua bisnis (Main Dashboard & Laporan); S.txns = bisnis aktif (proses per bisnis)
+  scoped("txns").onSnapshot(s => { S.txnsAll = s.docs.map(d => ({ ...d.data(), id: d.id })); S.txns = S.txnsAll.filter(t => (t.bisnis || "HG") === curBis()); done("t", s); if (!s.metadata.fromCache) syncCounters(); }, fail);
 }
 window.addEventListener("hashchange", route);
 let started = false;

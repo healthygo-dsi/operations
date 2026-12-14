@@ -21,14 +21,18 @@
   }
   // bisnis aktif (HG / BK / ALL). Dikirim ke database lewat header x-bisnis; ganti bisnis = muat ulang halaman.
   const BIS_LIST = ["HG", "BK"];
-  let BIS = "HG"; try { const v = sessionStorage.getItem("hg_bisnis"); if (v && (BIS_LIST.includes(v) || v === "ALL")) BIS = v; } catch { }
+  let BIS = "HG"; try { const v = sessionStorage.getItem("hg_bisnis"); if (v && BIS_LIST.includes(v)) BIS = v; } catch { }
   window.HG_BISNIS = { cur: BIS, list: BIS_LIST, set(v) { try { sessionStorage.setItem("hg_bisnis", v); } catch { } location.reload(); } };
-  const bisOk = row => BIS === "ALL" || !row || typeof row.bisnis !== "string" || row.bisnis === BIS;
+  // tabel dimuat untuk semua bisnis (Main Dashboard & Laporan lintas bisnis); proses dipisah di aplikasi per bisnis aktif
+  const bisOk = () => true;
   const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
     global: { headers: { "x-bisnis": BIS } }
   });
   const siteUrl = () => location.origin + location.pathname;
+  // header bisnis per permintaan: Main Dashboard & Laporan memakai filter bisnis sendiri (window.HG_VIEW_BIS), selain itu bisnis aktif
+  const _rpc = sb.rpc.bind(sb);
+  const rpcB = (fn, args, opts) => { const b = _rpc(fn, args, opts), v = (window.HG_VIEW_BIS && window.HG_VIEW_BIS()) || BIS; return v !== BIS && b && b.setHeader ? b.setHeader("x-bisnis", v) : b; };
   // Login dengan username: di Supabase Auth disimpan sebagai <username>@hg.local (tidak pernah dikirimi email).
   // Akun lama yang memakai email asli tetap bisa masuk dengan mengetik emailnya.
   const LOGIN_DOMAIN = "hg.local";
@@ -105,7 +109,7 @@
       tables: [{ t: "purchases", pk: "id", key: "purchase_id", branch: true }, { t: "payments", pk: "id", key: "id", branch: true }],
       build: r => { const m = new Map(); for (const [id, rs] of groupBy(r.purchases, "purchase_id")) m.set(id, billFromRows(rs)); for (const p of r.payments) m.set(p.id, payFromRow(p)); return m; },
       async write(id, d) {
-        if (d.type === "bill") { if (!(d.items || []).length) throw { code: "invalid", message: "PO tanpa item" }; await q(sb.rpc("hg_save_purchase", { p_purchase_id: id, p_rows: billToRows(d) })); }
+        if (d.type === "bill") { if (!(d.items || []).length) throw { code: "invalid", message: "PO tanpa item" }; await q(rpcB("hg_save_purchase", { p_purchase_id: id, p_rows: billToRows(d) })); }
         else if (d.type === "billpay") { const rows = await q(sb.from("payments").upsert(payToRow(id, d)).select("id")); if (!rows.length) throw denied(); }
         else throw { code: "unsupported", message: "Jenis transaksi " + d.type + " tidak didukung" };
       },
@@ -132,7 +136,7 @@
       build: r => { const m = new Map(); for (const [id, rs] of groupBy(r.stock_counts, "stock_id")) { rs.sort((a, b) => a.line_no - b.line_no); const h = rs[0];
         m.set(id, { branch: h.branch, batch: h.batch, kind: h.order_kind || "single", bisnis: h.bisnis || "HG", updatedAt: rs.reduce((x, y) => x > y.updated_at ? x : y.updated_at, ""), items: rs.map(x => ({ name: x.item_name, uom: x.uom,
           kategori: x.category, sku: x.sku, prevQty: N(x.prev_qty), buyQty: N(x.buy_qty), curQty: x.cur_qty === null ? "" : N(x.cur_qty), usedQty: x.used_qty === null ? "" : N(x.used_qty), price: N(x.price) })) }); } return m; },
-      write: (id, d) => q(sb.rpc("hg_save_stock", { p_stock_id: id, p_rows: (d.items || []).map((i, n) => ({ line_no: n + 1, branch: d.branch, batch: d.batch,
+      write: (id, d) => q(rpcB("hg_save_stock", { p_stock_id: id, p_rows: (d.items || []).map((i, n) => ({ line_no: n + 1, branch: d.branch, batch: d.batch,
         category: i.kategori || "", sku: i.sku || "", item_name: i.name || "", uom: i.uom || "", prev_qty: N(i.prevQty), buy_qty: N(i.buyQty), cur_qty: NN(i.curQty),
         used_qty: NN(i.usedQty), price: N(i.price), updated_at: d.updatedAt || null, order_kind: d.kind === "bulk" ? "bulk" : "single" })) })),
       remove: id => delWhere("stock_counts", "stock_id", id)
@@ -159,7 +163,7 @@
       tables: [{ t: "users", pk: "username", key: "username" }],
       build: r => one(r.users, "username", u => ({ username: u.username, loginEmail: u.login_email, name: u.name, role: u.role, branch: u.branch, active: u.active, createdAt: u.created_at, updatedAt: u.updated_at })),
       write: (id, d) => upsertOne("users", { username: id, login_email: d.loginEmail || toEmail(id), name: d.name || "", role: d.role, branch: d.branch, active: d.active !== false }, "username"),
-      async remove(id) { await q(sb.rpc("hg_admin_delete_login", { p_username: id })); return 1; }
+      async remove(id) { await q(rpcB("hg_admin_delete_login", { p_username: id })); return 1; }
     },
     roles: {
       tables: [{ t: "roles", pk: "id", key: "id" }],
@@ -197,6 +201,7 @@
     const out = [];
     for (let from = 0; ; from += PAGE) {
       let qq = sb.from(tb.t).select("*").order(tb.pk).range(from, from + PAGE - 1);
+      if (qq.setHeader) qq = qq.setHeader("x-bisnis", "ALL");
       for (const [col, v] of filters) qq = qq.eq(col, v);
       const data = await q(qq);
       out.push(...data);
@@ -301,61 +306,61 @@
       };
     },
     // nomor dokumen berurutan lintas branch (atomik di database)
-    async reportUsers() { return (await q(sb.rpc("hg_report_users"))) || []; },
+    async reportUsers() { return (await q(rpcB("hg_report_users"))) || []; },
     // ---- data Warehouse (PO WH & GR) ----
-    async whPage(o) { return (await q(sb.rpc("hg_wh_po_page", { p_from: o.from, p_status: o.status, p_q: o.q || "", p_kind: o.kind, p_branch: o.branch || "", p_limit: o.limit, p_offset: o.offset }))) || { total: 0, rows: [] }; },
-    async whStatusCounts(from, to, branch) { return (await q(sb.rpc("hg_wh_status_counts", { p_from: from, p_to: to || null, p_branch: branch || "" }))) || {}; },
-    async whStatus(nos) { return (await q(sb.rpc("hg_wh_po_status", { p_nos: nos }))) || {}; },
-    async whDetail(noPo) { return (await q(sb.rpc("hg_wh_po_detail", { p_no_po: noPo }))) || { po: [], gr: [] }; },
-    async grConvInfo(nobuks) { return (await q(sb.rpc("hg_gr_conv_info", { p_nobuks: nobuks }))) || []; },
-    async setConv(rows) { return q(sb.rpc("hg_gr_conv_set", { p_rows: rows })); },
-    async stockRefresh() { return q(sb.rpc("hg_stock_refresh")); },
-    async stockSave(rows) { return q(sb.rpc("hg_stock_save", { p_rows: rows })); },
-    async stockDelete(id) { return q(sb.rpc("hg_stock_delete", { p_id: id })); },
-    async stockTxnPage(o) { return (await q(sb.rpc("hg_stock_txn_page", { p_kind: o.kind, p_branch: o.branch || "", p_from: o.from || null, p_to: o.to || null, p_q: o.q || "", p_limit: o.limit || 50, p_offset: o.offset || 0 }))) || { total: 0, rows: [] }; },
-    async stockAvail(branch, date) { return (await q(sb.rpc("hg_stock_avail", { p_branch: branch, p_date: date }))) || {}; },
-    async stockInPage(o) { return (await q(sb.rpc("hg_stock_in_page", { p_branch: o.branch || "", p_from: o.from || null, p_to: o.to || null, p_status: o.status || "All", p_q: o.q || "", p_limit: o.limit || 50, p_offset: o.offset || 0 }))) || { total: 0, rows: [] }; },
-    async stockPending(branch) { return (await q(sb.rpc("hg_stock_pending", { p_branch: branch || "" }))) || []; },
-    async itemMapSet(api, item) { return q(sb.rpc("hg_item_map_set", { p_api: api, p_item: item || "" })); },
+    async whPage(o) { return (await q(rpcB("hg_wh_po_page", { p_from: o.from, p_status: o.status, p_q: o.q || "", p_kind: o.kind, p_branch: o.branch || "", p_limit: o.limit, p_offset: o.offset }))) || { total: 0, rows: [] }; },
+    async whStatusCounts(from, to, branch) { return (await q(rpcB("hg_wh_status_counts", { p_from: from, p_to: to || null, p_branch: branch || "" }))) || {}; },
+    async whStatus(nos) { return (await q(rpcB("hg_wh_po_status", { p_nos: nos }))) || {}; },
+    async whDetail(noPo) { return (await q(rpcB("hg_wh_po_detail", { p_no_po: noPo }))) || { po: [], gr: [] }; },
+    async grConvInfo(nobuks) { return (await q(rpcB("hg_gr_conv_info", { p_nobuks: nobuks }))) || []; },
+    async setConv(rows) { return q(rpcB("hg_gr_conv_set", { p_rows: rows })); },
+    async stockRefresh() { return q(rpcB("hg_stock_refresh")); },
+    async stockSave(rows) { return q(rpcB("hg_stock_save", { p_rows: rows })); },
+    async stockDelete(id) { return q(rpcB("hg_stock_delete", { p_id: id })); },
+    async stockTxnPage(o) { return (await q(rpcB("hg_stock_txn_page", { p_kind: o.kind, p_branch: o.branch || "", p_from: o.from || null, p_to: o.to || null, p_q: o.q || "", p_limit: o.limit || 50, p_offset: o.offset || 0 }))) || { total: 0, rows: [] }; },
+    async stockAvail(branch, date) { return (await q(rpcB("hg_stock_avail", { p_branch: branch, p_date: date }))) || {}; },
+    async stockInPage(o) { return (await q(rpcB("hg_stock_in_page", { p_branch: o.branch || "", p_from: o.from || null, p_to: o.to || null, p_status: o.status || "All", p_q: o.q || "", p_limit: o.limit || 50, p_offset: o.offset || 0 }))) || { total: 0, rows: [] }; },
+    async stockPending(branch) { return (await q(rpcB("hg_stock_pending", { p_branch: branch || "" }))) || []; },
+    async itemMapSet(api, item) { return q(rpcB("hg_item_map_set", { p_api: api, p_item: item || "" })); },
     async itemMapList() { return (await q(sb.from("item_map").select("*").order("api_name"))) || []; },
-    async stockBatchSum(branch) { return (await q(sb.rpc("hg_stock_batch_sum", { p_branch: branch || "" }))) || []; },
-    async boxBatch(branch) { const m = /^(BK|GT) (.*)$/.exec(branch || ""); return (await q(sb.rpc("hg_box_batch", { p_branch: m ? m[2] : branch || "", p_bisnis: m ? m[1] : (BIS === "ALL" ? "HG" : BIS) }))) || {}; },
-    async stockItems(branch, batch) { return (await q(sb.rpc("hg_stock_items", { p_branch: branch || "", p_batch: batch }))) || []; },
-    async homeCost(batches) { return (await q(sb.rpc("hg_home_cost", { p_batches: batches }))) || { stk: [], box: [] }; },
-    async stockSo(branch, from, to) { return (await q(sb.rpc("hg_stock_so", { p_branch: branch || "", p_from: from, p_to: to }))) || []; },
-    async stockMovement(branch, from, to, limit, offset) { return (await q(sb.rpc("hg_stock_movement", { p_branch: branch || "", p_from: from, p_to: to, p_limit: limit || 5000, p_offset: offset || 0 }))) || []; },
-    async stockOpname(branch, from, to) { return (await q(sb.rpc("hg_stock_opname", { p_branch: branch || "", p_from: from, p_to: to }))) || []; },
-    async grPhotos(nobuks) { return nobuks.length ? (await q(sb.rpc("hg_gr_photos", { p_nobuks: nobuks }))) || {} : {}; },
+    async stockBatchSum(branch) { return (await q(rpcB("hg_stock_batch_sum", { p_branch: branch || "" }))) || []; },
+    async boxBatch(branch) { const m = /^(BK|GT) (.*)$/.exec(branch || ""); return (await q(rpcB("hg_box_batch", { p_branch: m ? m[2] : branch || "", p_bisnis: m ? m[1] : (BIS === "ALL" ? "HG" : BIS) }))) || {}; },
+    async stockItems(branch, batch) { return (await q(rpcB("hg_stock_items", { p_branch: branch || "", p_batch: batch }))) || []; },
+    async homeCost(batches) { return (await q(rpcB("hg_home_cost", { p_batches: batches }))) || { stk: [], box: [] }; },
+    async stockSo(branch, from, to) { return (await q(rpcB("hg_stock_so", { p_branch: branch || "", p_from: from, p_to: to }))) || []; },
+    async stockMovement(branch, from, to, limit, offset) { return (await q(rpcB("hg_stock_movement", { p_branch: branch || "", p_from: from, p_to: to, p_limit: limit || 5000, p_offset: offset || 0 }))) || []; },
+    async stockOpname(branch, from, to) { return (await q(rpcB("hg_stock_opname", { p_branch: branch || "", p_from: from, p_to: to }))) || []; },
+    async grPhotos(nobuks) { return nobuks.length ? (await q(rpcB("hg_gr_photos", { p_nobuks: nobuks }))) || {} : {}; },
     async recipes() {
       const [r, it] = await Promise.all([q(sb.from("recipes").select("*").order("product")), q(sb.from("recipe_items").select("*"))]);
       return (r || []).map(x => ({ ...x, items: (it || []).filter(i => i.recipe_id === x.id).sort((a, b) => a.item.localeCompare(b.item)) }));
     },
-    async recipeSave(p) { return q(sb.rpc("hg_recipe_save", { p })); },
-    async recipeDelete(id) { return q(sb.rpc("hg_recipe_delete", { p_id: id })); },
-    async tfPage(o) { return q(sb.rpc("hg_tf_page", { p_loc: o.loc || "", p_status: o.status || "", p_from: o.from || null, p_to: o.to || null, p_limit: o.limit || 50, p_offset: o.offset || 0 })); },
-    async tfSave(p) { return q(sb.rpc("hg_tf_save", { p })); },
-    async tfReceive(id, date, items) { return q(sb.rpc("hg_tf_receive", { p_id: id, p_date: date, p_items: items })); },
-    async tfDelete(id) { return q(sb.rpc("hg_tf_delete", { p_id: id })); },
-    async stockCard(branch, item) { return (await q(sb.rpc("hg_stock_card", { p_branch: branch, p_item: item }))) || []; },
+    async recipeSave(p) { return q(rpcB("hg_recipe_save", { p })); },
+    async recipeDelete(id) { return q(rpcB("hg_recipe_delete", { p_id: id })); },
+    async tfPage(o) { return q(rpcB("hg_tf_page", { p_loc: o.loc || "", p_status: o.status || "", p_from: o.from || null, p_to: o.to || null, p_limit: o.limit || 50, p_offset: o.offset || 0 })); },
+    async tfSave(p) { return q(rpcB("hg_tf_save", { p })); },
+    async tfReceive(id, date, items) { return q(rpcB("hg_tf_receive", { p_id: id, p_date: date, p_items: items })); },
+    async tfDelete(id) { return q(rpcB("hg_tf_delete", { p_id: id })); },
+    async stockCard(branch, item) { return (await q(rpcB("hg_stock_card", { p_branch: branch, p_item: item }))) || []; },
     async settingGet(key) { const r = await q(sb.from("app_settings").select("value").eq("key", key)); return r && r[0] ? r[0].value : ""; },
     async settingSet(key, value) { return q(sb.from("app_settings").upsert({ key, value }, { onConflict: "key" }).select("key")); },
-    async poItems(noPo) { return (await q(sb.rpc("hg_po_items", { p_no_po: noPo }))) || []; },
-    async poItemAct(noPo, item, action, note) { return q(sb.rpc("hg_po_item_act", { p_no_po: noPo, p_item: item, p_action: action, p_note: note || "" })); },
-    async poMoney(from, to, branch, kind, batch) { return (await q(sb.rpc("hg_po_money", { p_from: from || null, p_to: to || null, p_branch: branch || "", p_kind: kind || "", p_batch: batch || "" }))) || { tot: {}, branch: [], batch: [] }; },
-    async poMoneyList(o) { return (await q(sb.rpc("hg_po_money_list", { p_bucket: o.bucket, p_from: o.from || null, p_to: o.to || null, p_branch: o.branch || "", p_kind: o.kind || "", p_q: o.q || "", p_limit: o.limit || 50, p_offset: o.offset || 0, p_batch: o.batch || "" }))) || { total: 0, rows: [] }; },
-    async poItemReport(from, to, branch, kind) { return (await q(sb.rpc("hg_po_item_report", { p_from: from || null, p_to: to || null, p_branch: branch || "", p_kind: kind || "" }))) || []; },
-    async poClose(noPo, close, note) { return q(sb.rpc("hg_po_close", { p_no_po: noPo, p_close: !!close, p_note: note || "" })); },
-    async payDecide(rows) { return q(sb.rpc("hg_pay_decide", { p_rows: rows })); },
-    async setArrival(items, payType) { return q(sb.rpc("hg_set_arrival", { p_items: items, p_pay_type: payType || "Full Payment" })); },
-    async unconfirmGr(nobuk) { return q(sb.rpc("hg_unconfirm_gr", { p_nobuk: nobuk })); },
-    async whSyncStatus() { return (await q(sb.rpc("hg_wh_sync_status"))) || {}; },
+    async poItems(noPo) { return (await q(rpcB("hg_po_items", { p_no_po: noPo }))) || []; },
+    async poItemAct(noPo, item, action, note) { return q(rpcB("hg_po_item_act", { p_no_po: noPo, p_item: item, p_action: action, p_note: note || "" })); },
+    async poMoney(from, to, branch, kind, batch) { return (await q(rpcB("hg_po_money", { p_from: from || null, p_to: to || null, p_branch: branch || "", p_kind: kind || "", p_batch: batch || "" }))) || { tot: {}, branch: [], batch: [] }; },
+    async poMoneyList(o) { return (await q(rpcB("hg_po_money_list", { p_bucket: o.bucket, p_from: o.from || null, p_to: o.to || null, p_branch: o.branch || "", p_kind: o.kind || "", p_q: o.q || "", p_limit: o.limit || 50, p_offset: o.offset || 0, p_batch: o.batch || "" }))) || { total: 0, rows: [] }; },
+    async poItemReport(from, to, branch, kind) { return (await q(rpcB("hg_po_item_report", { p_from: from || null, p_to: to || null, p_branch: branch || "", p_kind: kind || "" }))) || []; },
+    async poClose(noPo, close, note) { return q(rpcB("hg_po_close", { p_no_po: noPo, p_close: !!close, p_note: note || "" })); },
+    async payDecide(rows) { return q(rpcB("hg_pay_decide", { p_rows: rows })); },
+    async setArrival(items, payType) { return q(rpcB("hg_set_arrival", { p_items: items, p_pay_type: payType || "Full Payment" })); },
+    async unconfirmGr(nobuk) { return q(rpcB("hg_unconfirm_gr", { p_nobuk: nobuk })); },
+    async whSyncStatus() { return (await q(rpcB("hg_wh_sync_status"))) || {}; },
     async bmapList() { return (await q(sb.from("branch_api_map").select("*").order("api_name"))) || []; },
     async bmapSet(api, branch) { return q(sb.from("branch_api_map").upsert({ api_name: api, branch, updated_at: new Date().toISOString() }).select()); },
     async bmapDelete(api) { return q(sb.from("branch_api_map").delete().eq("api_name", api).select()); },
-    async nextNo(prefix, localMax) { return q(sb.rpc("hg_next_no", { p_prefix: prefix, p_local: localMax || 0 })); },
+    async nextNo(prefix, localMax) { return q(rpcB("hg_next_no", { p_prefix: prefix, p_local: localMax || 0 })); },
     // ganti seluruh master item; rows = [[kategori, sku, item name, vendor, harga, uom], ...]
     async replaceItems(rows, source) {
-      return q(sb.rpc("hg_replace_items", { p_rows: rows.map((r, i) => ({ sort_order: i + 1, category: r[0] || "", sku: r[1] || "", item_name: r[2] || "",
+      return q(rpcB("hg_replace_items", { p_rows: rows.map((r, i) => ({ sort_order: i + 1, category: r[0] || "", sku: r[1] || "", item_name: r[2] || "",
         vendor: r[3] || "", price: N(r[4]), uom: r[5] || "" })), p_source: source || "" }));
     },
     // simpan banyak minggu master batch sekaligus (satu permintaan)
@@ -552,8 +557,8 @@
   /* =================== fungsi administrator =================== */
   const admin = {
     // membuat login + profil sekaligus (fungsi database; tanpa email)
-    createLogin: u => q(sb.rpc("hg_admin_create_login", { p_username: u.username, p_password: u.password, p_name: u.name, p_role: u.role, p_branch: u.branch, p_active: u.active !== false })),
-    setPassword: (username, password) => q(sb.rpc("hg_admin_set_password", { p_username: username, p_password: password }))
+    createLogin: u => q(rpcB("hg_admin_create_login", { p_username: u.username, p_password: u.password, p_name: u.name, p_role: u.role, p_branch: u.branch, p_active: u.active !== false })),
+    setPassword: (username, password) => q(rpcB("hg_admin_set_password", { p_username: username, p_password: password }))
   };
 
   window.claude = {

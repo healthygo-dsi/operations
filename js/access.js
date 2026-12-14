@@ -109,12 +109,11 @@ function enforceBranch() {
 function applyBisSelect() {
   const sel = $("#bisSel"); if (!sel) return;
   const o = (v, l) => `<option value="${v}" ${v === curBis() ? "selected" : ""}>${esc(l)}</option>`;
-  sel.innerHTML = Object.entries(BISNIS).map(([k, l]) => o(k, l)).join("") + o("ALL", "Semua bisnis");
-  sel.title = "Semua bisnis: hanya Main Dashboard dan Laporan";
+  sel.innerHTML = Object.entries(BISNIS).map(([k, l]) => o(k, l)).join("");
+  sel.title = "Bisnis yang sedang diproses. Main Dashboard dan Laporan punya filter bisnis sendiri.";
   document.body.dataset.bisnis = curBis();
 }
 document.addEventListener("change", e => { if (e.target.id !== "bisSel") return; const v = e.target.value; if (v === curBis()) return;
-  if (v === "ALL") history.replaceState(null, "", "#home");
   window.HG_BISNIS.set(v); });
 function applyBranchSelect() {
   applyBisSelect();
