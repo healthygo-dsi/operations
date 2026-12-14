@@ -176,6 +176,7 @@ function homeCostCalc(batches, data) {
   for (const x of m.values()) for (const b of batches) {
     const bx = boxBB.get(lc(x.loc) + "|" + b) || 0, inp = rcInputs(x.base, b, x.bis), tg = RC_COLS.reduce((s, c) => s + num((inp.targets || {})[c]), 0), av = num(inp.avgPrice);
     const w = bx || (batches.length === 1 ? 1 : 0);
+    if (inp.gas !== "" && inp.gas != null) x.direct += num(inp.gas);   // Gas LPG/Alam isian manual Cost Recap
     if (tg && w) { x.tgW += tg * w; x.tgBox += w; } if (av && w) { x.avW += av * w; x.avBox += w; }
   }
   const fin = x => { x.src = x.nAudit && !x.nSys ? "audit" : x.nAudit ? "campuran" : "sistem"; x.dTot = x.direct + x.mw; x.target = x.tgBox ? x.tgW / x.tgBox : 0; x.avg = x.avBox ? x.avW / x.avBox : 0;

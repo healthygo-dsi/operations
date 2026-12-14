@@ -145,8 +145,8 @@
       tables: [{ t: "cost_recaps", pk: "id", key: "id", branch: true }],
       build: r => one(r.cost_recaps, "id", x => { const targets = {}; for (const [k, c] of Object.entries(RECAP_T)) if (x[c] !== null && x[c] !== undefined) targets[k] = N(x[c]);
         return { branch: x.branch, batch: x.batch, bisnis: x.bisnis || "HG", start: E(x.start_date), porsi: x.total_portions === null ? "" : N(x.total_portions), avgPrice: x.avg_price === null ? "" : N(x.avg_price),
-          foodCost: x.food_cost === null ? "" : N(x.food_cost), targets, updatedAt: x.updated_at }; }),
-      write: (id, d) => { const row = { id, branch: d.branch, batch: d.batch, start_date: d.start || null, total_portions: NN(d.porsi), avg_price: NN(d.avgPrice), food_cost: NN(d.foodCost) };
+          foodCost: x.food_cost === null ? "" : N(x.food_cost), gas: x.gas_amount == null ? "" : N(x.gas_amount), targets, updatedAt: x.updated_at }; }),
+      write: (id, d) => { const row = { id, branch: d.branch, batch: d.batch, start_date: d.start || null, total_portions: NN(d.porsi), avg_price: NN(d.avgPrice), food_cost: NN(d.foodCost), gas_amount: NN(d.gas) };
         for (const [k, c] of Object.entries(RECAP_T)) row[c] = NN((d.targets || {})[k]); return upsertOne("cost_recaps", row, "id"); },
       remove: id => delWhere("cost_recaps", "id", id)
     },

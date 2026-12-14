@@ -519,11 +519,11 @@ function rcInputs(branch, batch, bis = curBis()) {
   const id = stkId(branch, batch, S.kind, bis);
   if (S.rcDraft[id]) return S.rcDraft[id];
   const saved = S.recap[id];
-  if (saved) return { id, branch, batch, start: saved.start || "", porsi: saved.porsi ?? "", avgPrice: saved.avgPrice ?? "", foodCost: saved.foodCost ?? "", targets: { ...(saved.targets || {}) }, dirty: false };
+  if (saved) return { id, branch, batch, start: saved.start || "", porsi: saved.porsi ?? "", avgPrice: saved.avgPrice ?? "", foodCost: saved.foodCost ?? "", gas: saved.gas ?? "", targets: { ...(saved.targets || {}) }, dirty: false };
   // belum ada: ambil target & avg price dari recap terakhir branch ini
   const last = Object.values(S.recap).filter(r => r.branch === branch && (r.bisnis || "HG") === (bis === "ALL" ? "HG" : bis) && batchNo(r.batch) < batchNo(batch)).sort((a, b) => batchNo(b.batch) - batchNo(a.batch))[0];
   const first = S.txns.filter(t => t.type === "bill" && kindOf(t) === "single" && t.branch === branch && t.batch === batch).map(t => t.date).sort()[0] || "";
-  return { id, branch, batch, start: first, porsi: "", avgPrice: last ? last.avgPrice ?? "" : "", foodCost: "", targets: last ? { ...(last.targets || {}) } : {}, dirty: false, fromBatch: last ? last.batch : "" };
+  return { id, branch, batch, start: first, porsi: "", avgPrice: last ? last.avgPrice ?? "" : "", foodCost: "", gas: "", targets: last ? { ...(last.targets || {}) } : {}, dirty: false, fromBatch: last ? last.batch : "" };
 }
 // jumlah box (bisnis HG) per branch & batch dari tabel box_qty (sinkron spreadsheet Box)
 S.rcBox = {};
@@ -541,6 +541,7 @@ function rcData(inp) {
   const rows = new Map(days.map(d => [d, { date: d, c: z(), total: 0, paid: 0, unpaid: 0 }]));
   const other = { date: "", c: z(), total: 0, paid: 0, unpaid: 0, n: 0 };
   const total = z(); let direct = 0, indirect = 0, dPaid = 0, dUnpaid = 0;
+  const GAS = "Gas LPG/Alam", gasManual = inp.gas !== "" && inp.gas !== undefined && inp.gas !== null ? num(inp.gas) : null;   // Gas diisi manual per batch
   const ind = Object.fromEntries(RC_PAY.map(p => [p[0], 0])); let indUnpaid = 0;
   for (const b of bills) {
     const T = num(b.total) || 1; const paidShare = Math.min(1, Math.max(0, (num(b.total) - outstanding(b)) / T));
@@ -552,6 +553,7 @@ function rcData(inp) {
     for (const i of b.items || []) {
       const col = rcCol(catOf(i)), a = num(i.amount);
       if (col === null) { indAmt += a; continue; }
+      if (col === GAS && gasManual !== null) continue;   // gas dari pembelian diganti isian manual
       row.c[col] += a; row.total += a; total[col] += a; direct += a;
       row.paid += a * paidShare; row.unpaid += a * (1 - paidShare); dPaid += a * paidShare; dUnpaid += a * (1 - paidShare);
     }
@@ -561,6 +563,7 @@ function rcData(inp) {
       else { S.txns.filter(p => p.refId === b.id).forEach(p => { const k = ind[p.payType] !== undefined ? p.payType : "Full Payment"; ind[k] += num(p.total) * r; }); indUnpaid += outstanding(b) * r; }
     }
   }
+  if (gasManual !== null) { total[GAS] += gasManual; direct += gasManual; dPaid += gasManual; }
   // stok
   const stk = S.stock[stkId(branch, batch)]; const awal = z(), sisa = z(), pakaiStok = { v: 0 };
   let hasAwal = false, hasSisa = false;
@@ -570,7 +573,7 @@ function rcData(inp) {
   const porsi = rcBoxOf(inp.branch, inp.batch) ?? 0, avg = num(inp.avgPrice), food = num(inp.foodCost);
   const tAwal = sum(awal), tSisa = sum(sisa);
   const seharusnya = tAwal + direct - food;
-  return { bills, start, days: [...rows.values()].sort((a, b) => a.date.localeCompare(b.date)), other, total, direct, indirect, dPaid, dUnpaid, ind, indUnpaid, awal, sisa, tAwal, tSisa, hasAwal, hasSisa, stk, pakaiStok: pakaiStok.v, porsi, avg, food, seharusnya, variance: seharusnya - tSisa, income: porsi * avg, costTotal: direct + indirect };
+  return { gasManual, bills, start, days: [...rows.values()].sort((a, b) => a.date.localeCompare(b.date)), other, total, direct, indirect, dPaid, dUnpaid, ind, indUnpaid, awal, sisa, tAwal, tSisa, hasAwal, hasSisa, stk, pakaiStok: pakaiStok.v, porsi, avg, food, seharusnya, variance: seharusnya - tSisa, income: porsi * avg, costTotal: direct + indirect };
 }
 function vRecap() {
   if (!BATCHES.includes(S.stkBatch)) S.stkBatch = defaultBatch(BATCHES.slice().reverse());
@@ -626,6 +629,7 @@ function renderRecap() {
     <div class="tw"><table class="rct"><thead>${H}<th class="n">Paid</th><th class="n">Unpaid</th></tr></thead><tbody>
       ${d.days.map(r => dayRow(r, r.outside ? fmtDate(r.date) + ' <span class="pill late" title="Tanggal di luar periode batch">di luar batch</span>' : fmtDate(r.date))).join("")}
       ${d.other.total ? dayRow(d.other, '<span class="err">Tanpa tanggal</span>') : ""}
+      <tr class="inrow"><td>Gas LPG/Alam <span class="tag">isi manual</span></td>${RC_COLS.map(c => c === "Gas LPG/Alam" ? `<td class="n">${numIn("gas", inp.gas ?? "", "Gas LPG/Alam batch ini (Rp)", 110)}</td>` : "<td></td>").join("")}<td class="n"><b>${fmt(d.gasManual || 0)}</b></td><td colspan="2" class="hint">dihitung lunas</td></tr>
       <tr class="tot"><td>Total Cost</td>${cells(d.total)}<td class="n">${fmt(d.direct)}</td><td class="n">${fmt(d.dPaid)}</td><td class="n">${fmt(d.dUnpaid)}</td></tr>
       <tr class="inrow"><td>Target Cost/box <span class="tag">isi</span></td>${RC_COLS.map(c => `<td class="n">${numIn("t:" + c, inp.targets[c] ?? "", "Target cost per box " + c, 90)}</td>`).join("")}<td class="n"><b>${fmt(tgTotal)}</b></td><td colspan="2"></td></tr>
       <tr><td>Purchase Cost/box</td>${RC_COLS.map(c => `<td class="n">${fmt(per(d.total[c]))}</td>`).join("")}<td class="n">${fmt(per(d.direct))}</td><td colspan="2"></td></tr>
@@ -672,7 +676,7 @@ async function saveRecap(btn) {
   const nz = v => v === "" || v === undefined ? "" : num(v);
   btn.disabled = true; btn.textContent = "Menyimpan…";
   try {
-    await S.db.doc("recap/" + inp.id).set({ branch: inp.branch, batch: inp.batch, start: rcData(inp).start, porsi: rcBoxOf(inp.branch, inp.batch) || null, avgPrice: nz(inp.avgPrice), foodCost: nz(inp.foodCost), targets, updatedAt: new Date().toISOString() });
+    await S.db.doc("recap/" + inp.id).set({ branch: inp.branch, batch: inp.batch, start: rcData(inp).start, porsi: rcBoxOf(inp.branch, inp.batch) || null, avgPrice: nz(inp.avgPrice), foodCost: nz(inp.foodCost), gas: nz(inp.gas), targets, updatedAt: new Date().toISOString() });
     delete S.rcDraft[inp.id]; toast("Recap cost " + inp.branch + " " + inp.batch + " tersimpan."); render();
   } catch (e) { toast(writeMsg(e)); btn.disabled = false; btn.textContent = "Simpan recap"; }
 }
