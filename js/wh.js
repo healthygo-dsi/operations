@@ -137,8 +137,9 @@ function whConvHtml(noPo, groups, editable) {
 function whItemsHtml(noPo, d, grQty, key, mode) {
   const st = S.wh.items[noPo], byK = new Map((st || []).map(x => [x.k, x]));
   const canAct = mode === "payment" && S.db && (isAdmin() || canEditType("billpay", "single") || canEditType("billpay", "bulk"));
-  let h = `<div class="tw"><table><thead><tr><th>Item</th><th>Kategori</th><th class="n">Qty PO</th><th>UOM</th><th class="n">Harga PO (Rp)</th><th class="n">Qty GR</th><th class="n">Dibayar (Rp)</th><th class="n">Reject (Rp)</th><th>Status</th>${canAct ? "<th>Alasan</th><th></th>" : ""}</tr></thead><tbody>`;
-  const seen = new Set();
+  let h = `<div class="tw"><table><thead><tr><th>Item</th><th>Kategori</th><th class="n">Qty PO</th><th>UOM</th><th class="n">Harga PO (Rp)</th><th class="n">Qty GR</th><th>Foto item</th><th class="n">Dibayar (Rp)</th><th class="n">Reject (Rp)</th><th>Status</th>${canAct ? "<th>Alasan</th><th></th>" : ""}</tr></thead><tbody>`;
+  const seen = new Set(), imgOf = new Map();
+  (d.gr || []).forEach(g => { const k = key(g.item_name); imgOf.set(k, [...(imgOf.get(k) || []), ...(g.imgs || [])]); });
   for (const p of d.po) {
     const k = key(p.item_name); if (seen.has(k)) continue; seen.add(k);
     const it = byK.get(k), gq = grQty.get(k), over = it && num(it.over_qty) > 0;
@@ -146,6 +147,7 @@ function whItemsHtml(noPo, d, grQty, key, mode) {
       : it.settled ? "" : `${num(it.gr_bq) > 0 && num(it.gr_bq) < num(it.po_qty) ? `<button class="btn sm" data-itclose="${esc(it.item)}" title="Terima qty yang sudah datang, sisa jadi reject">Close qty</button> ` : ""}<button class="btn sm danger" data-itrej="${esc(it.item)}">Reject</button>`;
     h += `<tr><td>${esc(p.item_name)}</td><td>${esc(p.category || "—")}</td><td class="n">${fmtQty(it ? it.po_qty : p.qty)}</td><td>${esc(p.uom || "—")}</td><td class="n">${fmt(it ? it.po_price : p.price)}</td>
       <td class="n">${gq !== undefined ? fmtQty(gq) : "—"}${over ? `<div class="hint" style="color:var(--tomato)">melebihi PO ${fmtQty(it.over_qty)}, tidak ditagih</div>` : ""}</td>
+      <td>${(imgOf.get(k) || []).length ? grPhotoLinks("", imgOf.get(k)) : '<span class="muted">—</span>'}</td>
       <td class="n">${it && num(it.paid) ? fmt(it.paid) : "—"}</td><td class="n">${it && num(it.reject) ? fmt(it.reject) : "—"}</td>
       <td>${it ? whItemStatus(it) : st === undefined ? '<span class="muted">memuat…</span>' : gq !== undefined ? '<span class="pill ok">Ada GR</span>' : '<span class="pill due">Belum GR</span>'}</td>
       ${canAct ? `<td>${it && !it.settled && !it.rej_kind ? `<input data-itnote="${esc(it.item)}" placeholder="Wajib bila reject" style="width:150px" aria-label="Alasan reject ${esc(it.item)}">` : ""}</td><td style="white-space:nowrap">${acts}</td>` : ""}</tr>`;
@@ -184,9 +186,7 @@ function whRenderModal() {
     <div><span>Status PO</span>${whPill(status)}</div>
     <div><span>Item ber-GR</span><b>${itemsGr} dari ${poItems.length} item</b></div>
     <div><span>Tanggal kedatangan</span><b>${managed.length ? confirmed + " dari " + managed.length + " GR terisi" : "—"}</b></div></div>`;
-  const itemsSec = mode === "payment"
-    ? `<details class="wh-sec"><summary><b>Item PO</b> <span class="muted">· ${poItems.length} item · klik untuk lihat / reject / close qty</span></summary>${whItemsHtml(noPo, d, grQty, key, mode)}</details>`
-    : `<h3 style="font-size:14px">Item PO</h3>${whItemsHtml(noPo, d, grQty, key, mode)}`;
+  const itemsSec = `<h3 style="font-size:14px">Item PO <span class="muted" style="font-weight:400">· ${poItems.length} item</span></h3>${whItemsHtml(noPo, d, grQty, key, mode)}`;
   if (mode === "payment" && groups.size) h += whDecideHtml(noPo, [...groups.keys()]);
   if (mode !== "payment") h += itemsSec;
   h += `<h3 style="font-size:14px">GR (Inbound)</h3>`;
@@ -198,7 +198,7 @@ function whRenderModal() {
       const recs = whRecords(noPo, nobuk), amt = lines.reduce((s, g) => s + num(g.amount ?? num(g.qty) * num(g.price)), 0);
       const grDate = String(lines[0].created_at || "").slice(0, 10), dr = S.wh.draft[nobuk] || {};
       const nImg = lines.reduce((s, g) => s + (g.imgs || []).length, 0), inv = (lines.find(g => g.invoice) || {}).invoice;
-      const itemsCell = `<details class="gr-items"><summary>${lines.length} item</summary><table class="mini"><tbody>${lines.map(g => `<tr><td>${esc(g.item_name)}</td><td class="n">${fmtQty(g.qty)} ${esc(g.uom || "")}</td><td class="n">${fmt(g.amount ?? num(g.qty) * num(g.price))}</td><td>${grItemPhotos(g.imgs)}</td></tr>`).join("")}</tbody></table></details>`;
+      const itemsCell = `<details class="gr-items" data-grdet="${esc(nobuk)}" ${S.wh.grOpen && S.wh.grOpen.has(nobuk) ? "open" : ""}><summary>${lines.length} item</summary><table class="mini"><tbody>${lines.map(g => `<tr><td>${esc(g.item_name)}</td><td class="n">${fmtQty(g.qty)} ${esc(g.uom || "")}</td><td class="n">${fmt(g.amount ?? num(g.qty) * num(g.price))}</td><td>${(g.imgs || []).length ? grPhotoLinks("", g.imgs) : ""}</td></tr>`).join("")}</tbody></table></details>`;
       const fotoCell = inv ? grPhotoLinks(inv, []) : '<span class="muted">—</span>';
       const arr = recs.length ? recs[0].arrival || "" : null, paidAny = recs.some(t => paidFor(t.id) > 0);
       const apiRec = (lines.find(g => g.received_at) || {}).received_at;
@@ -427,3 +427,7 @@ document.addEventListener("input", e => {
   if (e.target.id === "whQ") { S.wh.q = e.target.value; S.wh.pg = 1; clearTimeout(S.wh.qT);
     S.wh.qT = setTimeout(() => { const pos = ($("#whQ") || {}).selectionStart; render(); const n = $("#whQ"); if (n) { n.focus(); if (pos != null) n.setSelectionRange(pos, pos); } }, 400); }
 });
+
+// rincian item GR yang sedang dibuka tetap terbuka walau modal digambar ulang (data sinkron masuk)
+document.addEventListener("toggle", e => { const d = e.target; if (!d.dataset || d.dataset.grdet === undefined) return;
+  S.wh.grOpen = S.wh.grOpen || new Set(); if (d.open) S.wh.grOpen.add(d.dataset.grdet); else S.wh.grOpen.delete(d.dataset.grdet); }, true);
