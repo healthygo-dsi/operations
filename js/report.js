@@ -105,7 +105,7 @@ function stokMoveData(r, title) {
   let rows = [];
   if (S.rpSo && S.rpSo.key === key) rows = S.rpSo.rows.map(soRow);
   else if (S.rpSoLoading !== key && S.db.stockSo) { S.rpSoLoading = key; S.db.stockSo(loc, from, to).then(x => { S.rpSo = { key, rows: x }; }).catch(e => { S.rpSo = { key, rows: [] }; toast(e.message || String(e)); }).finally(() => { S.rpSoLoading = ""; render(); }); }
-  return { title: title + " · sheet SO", cols: SO_COLS, rows, loading: !!S.rpSoLoading, note: `${stkLocLabel(loc)} · tanggal kejadian ${fmtDate(from)} – ${fmtDate(to)}${r.from && r.to ? "" : " (tanggal kosong = bulan berjalan)"} · Excel berisi sheet SO, In, Out, Return, Waste, Transfer` };
+  return { title: title + " · sheet SO", cols: SO_COLS, rows, loading: !!S.rpSoLoading, note: `${stkLocLabel(loc)} · tanggal kejadian ${fmtDate(from)} – ${fmtDate(to)}${r.from && r.to ? "" : " (tanggal kosong = bulan berjalan)"} · Excel berisi sheet SO, In, Out, Return, Waste, Mutasi` };
 }
 async function downloadStokMove(btn) {
   const r = rpState(), [from, to] = stokRange(r), br = stkLoc();
@@ -118,12 +118,12 @@ async function downloadStokMove(btn) {
     const inRows = by("in").map(x => { const [gr, po] = String(x[3] || "").split(" · "); return [x[1], x[0], bFull(x[4]) || x[4], gr || "", po || "", x[6], x[7], x[8], x[9], num(x[10]), R(num(x[11])), R(num(x[12])), x[13] ? "OK" : "Tanpa harga"]; });
     const txCols = menu => [["Tanggal", "date", 12], ...(menu ? [["Tanggal menu", "date", 12]] : []), ["Branch", "text", 14], ["Batch", "text", 10], ["Item", "text", 30], ["Kategori", "text", 14], ["Jenis", "text", 12], ["Satuan", "text", 9], ["Qty", "num", 10], ["Harga", "money", 12], ["Total Rp", "money", 14], ["Keterangan", "text", 24], ["Oleh", "text", 14]];
     const txRows = (k, menu) => by(k).map(x => [x[1], ...(menu ? [x[5] || ""] : []), x[0], bFull(x[4]) || x[4], x[6], x[7], x[8], x[9], num(x[10]), R(num(x[11])), R(num(x[12])), x[14] || "", x[15] || ""]);
-    const tfCols = [["Tanggal", "date", 12], ["Lokasi", "text", 16], ["Jenis", "text", 14], ["No transfer", "text", 16], ["Dari / ke", "text", 16], ["Batch", "text", 10], ["Item", "text", 30], ["Kategori", "text", 14], ["Satuan", "text", 9], ["Qty", "num", 10], ["Harga", "money", 12], ["Total Rp", "money", 14], ["Keterangan", "text", 24], ["Oleh", "text", 14]];
-    const tfRows = mv.filter(x => x[2] === "tin" || x[2] === "tout").map(x => [x[1], x[0], x[2] === "tin" ? "Transfer masuk" : "Transfer keluar", x[16] || "", x[17] || "", bFull(x[4]) || x[4], x[6], x[7], x[9], num(x[10]), R(num(x[11])), R(num(x[12])), x[14] || "", x[15] || ""]);
+    const tfCols = [["Tanggal", "date", 12], ["Lokasi", "text", 16], ["Jenis", "text", 14], ["No mutasi", "text", 16], ["Dari / ke", "text", 16], ["Batch", "text", 10], ["Item", "text", 30], ["Kategori", "text", 14], ["Satuan", "text", 9], ["Qty", "num", 10], ["Harga", "money", 12], ["Total Rp", "money", 14], ["Keterangan", "text", 24], ["Oleh", "text", 14]];
+    const tfRows = mv.filter(x => x[2] === "tin" || x[2] === "tout").map(x => [x[1], x[0], x[2] === "tin" ? "Mutasi masuk" : "Mutasi keluar", x[16] || "", x[17] || "", bFull(x[4]) || x[4], x[6], x[7], x[9], num(x[10]), R(num(x[11])), R(num(x[12])), x[14] || "", x[15] || ""]);
     const fname = ("HealthyGo_MovementStok" + (br === "@mw" ? "_MiniWarehouse" : br ? "_" + br : "") + "_" + from + "_sd_" + to).replace(/\s+/g, "") + ".xlsx";
     saveXlsx(fname, buildXlsxBook([{ name: "SO", cols: SO_COLS, rows: so.map(soRow) }, { name: "In", cols: inCols, rows: inRows },
-      { name: "Out", cols: txCols(true), rows: txRows("out", true) }, { name: "Return", cols: txCols(true), rows: txRows("return", true) }, { name: "Waste", cols: txCols(false), rows: txRows("waste", false) }, { name: "Transfer", cols: tfCols, rows: tfRows }]));
-    toast(`Movement Stok diunduh: SO ${fmt(so.length)} · In ${fmt(inRows.length)} · Out ${fmt(by("out").length)} · Return ${fmt(by("return").length)} · Waste ${fmt(by("waste").length)} · Transfer ${fmt(tfRows.length)} baris.`);
+      { name: "Out", cols: txCols(true), rows: txRows("out", true) }, { name: "Return", cols: txCols(true), rows: txRows("return", true) }, { name: "Waste", cols: txCols(false), rows: txRows("waste", false) }, { name: "Mutasi", cols: tfCols, rows: tfRows }]));
+    toast(`Movement Stok diunduh: SO ${fmt(so.length)} · In ${fmt(inRows.length)} · Out ${fmt(by("out").length)} · Return ${fmt(by("return").length)} · Waste ${fmt(by("waste").length)} · Mutasi ${fmt(tfRows.length)} baris.`);
   } catch (e) { toast(e.message || String(e)); }
   btn.disabled = false; btn.textContent = lbl;
 }

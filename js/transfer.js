@@ -1,4 +1,4 @@
-/* HealthyGo – Transfer stok (DC → Mini Warehouse → branch) dan master Resep (konversi otomatis Stok In DC). Dimuat setelah stock.js. */
+/* HealthyGo – Mutasi stok (DC → Mini Warehouse → kitchen, antar kitchen) dan master Resep (konversi otomatis Stok In DC). Dimuat setelah stock.js. */
 "use strict";
 
 S.tf = { st: "", from: "", to: "", pg: 1, form: null, recv: null };
@@ -6,29 +6,30 @@ S.rs = { form: null };
 const TF_ST = ["In Progress", "Diterima"];
 const tfPill = s => s === "Diterima" ? '<span class="pill ok">Diterima</span>' : '<span class="pill due">In Progress</span>';
 const tfBranches = () => (seesAll() ? BRANCHES : myBranches()).filter(b => b && b !== "DC");
-const tfFromOpts = () => [...(seesAll() || S.branch === "DC" || (S.me && S.me.branch === "DC") ? ["DC"] : []), ...tfBranches().map(b => "MW " + b)];
-const tfToOpts = from => from === "DC" ? BRANCHES.filter(b => b && b !== "DC").map(b => "MW " + b) : from.startsWith("MW ") ? [from.slice(3)] : [];
+const tfFromOpts = () => [...(seesAll() || S.branch === "DC" || (S.me && S.me.branch === "DC") ? ["DC"] : []), ...tfBranches().map(b => "MW " + b), ...tfBranches()];
+const tfToOpts = from => from === "DC" ? BRANCHES.filter(b => b && b !== "DC").map(b => "MW " + b) : from.startsWith("MW ") ? [from.slice(3)] : from ? BRANCHES.filter(b => b && b !== "DC" && b !== from) : [];
+const tfRoute = f => f === "DC" ? "DC → Mini Warehouse (perlu konfirmasi terima)" : f.startsWith("MW ") ? "Mini Warehouse → kitchen (langsung masuk stok kitchen)" : "Antar kitchen (langsung masuk stok kitchen tujuan)";
 function tfRange() { if (!S.tf.from) { const [f, t] = monthRange(period()); S.tf.from = f; S.tf.to = t; } return [S.tf.from, S.tf.to]; }
 function tfNewForm() {
   const from = S.branch === "DC" ? "DC" : S.branch ? "MW " + S.branch : (tfFromOpts()[0] || "");
   return { from, to: tfToOpts(from)[0] || "", date: todayStr(), note: "", rows: [{ item: "", qty: "" }] };
 }
 
-/* =================== Transfer Stok =================== */
+/* =================== Mutasi Stok =================== */
 function vStockTf() {
   const [from, to] = tfRange(), size = 50, pg = S.stk.pg.tf || 1, loc = S.branch || "";
   const key = ["tf", loc, S.tf.st, from, to, pg].join("|");
   const c = stkGet(key, () => S.db.tfPage({ loc, status: S.tf.st, from, to, limit: size, offset: (pg - 1) * size }));
   let h = "";
   if (S.canWrite) h += tfFormHtml();
-  h += `<section class="panel"><header><h2>Transfer stok ${esc(loc || "semua lokasi")}</h2>
+  h += `<section class="panel"><header><h2>Mutasi stok ${esc(loc || "semua lokasi")}</h2>
     <span class="row" style="gap:6px"><label class="muted" for="tfFrom">Tgl kirim</label><input type="date" id="tfFrom" value="${esc(from)}"><label class="muted" for="tfTo">s/d</label><input type="date" id="tfTo" value="${esc(to)}"></span></header>
     <div class="body row" style="gap:6px;padding-top:0">${["", ...TF_ST].map(s => { const n = s ? ((c && c.data && c.data.counts) || {})[s] : null;
       return `<button class="btn sm ${S.tf.st === s ? "primary" : ""}" data-tfst="${esc(s)}">${s || "Semua"}${n != null ? " · " + fmt(n) : ""}</button>`; }).join("")}</div>
-    <p class="hint" style="padding:0 18px">DC → Mini Warehouse berstatus <b>In Progress</b> sampai Mini Warehouse mengisi tanggal kedatangan; qty yang kurang/rusak otomatis jadi waste di DC. Mini Warehouse → branch langsung jadi Stok In branch (dihitung sebagai pembelian branch). Harga = harga rata-rata stok pengirim.</p>`;
+    <p class="hint" style="padding:0 18px">DC → Mini Warehouse berstatus <b>In Progress</b> sampai Mini Warehouse mengisi tanggal kedatangan; qty yang kurang/rusak otomatis jadi waste di DC. Mini Warehouse → kitchen dan mutasi antar kitchen langsung masuk stok kitchen tujuan (dihitung sebagai pembelian kitchen penerima dan mengurangi biaya kitchen pengirim). Harga = harga rata-rata stok pengirim.</p>`;
   if (stkLoading(c)) return h + stkLoading(c) + "</section>";
   const rows = c.data.rows || [];
-  if (!rows.length) return h + '<div class="empty">Belum ada kiriman di rentang ini.</div></section>';
+  if (!rows.length) return h + '<div class="empty">Belum ada mutasi di rentang ini.</div></section>';
   h += `<div class="tw"><table><thead><tr><th>No</th><th>Tgl kirim</th><th>Dari</th><th>Ke</th><th>Item</th><th class="n">Nilai (Rp)</th><th>Status</th><th>Tgl datang</th><th>Oleh</th><th></th></tr></thead><tbody>
     ${rows.map(t => { const its = t.items || [], val = its.reduce((s, i) => s + num(i.price) * num(i.qty), 0), canRecv = S.canWrite && t.status === "In Progress";
       const canDel = S.canWrite && (t.status === "In Progress" || isAdmin());
@@ -54,7 +55,7 @@ function tfFormHtml() {
   const av = f.from && f.date ? stkGet("avail|" + f.from + "|" + f.date, () => S.db.stockAvail(f.from, f.date)) : null, A = (av && av.data) || {};
   const opt = (v, cur) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(v)}</option>`;
   const withStock = Object.entries(A).filter(([, v]) => num(v[0]) > 1e-6).map(([k]) => k).sort();
-  return `<section class="panel"><header><h2>Kirim stok</h2><span class="hint">${f.from === "DC" ? "DC → Mini Warehouse (perlu konfirmasi terima)" : "Mini Warehouse → branch (langsung masuk stok branch)"}</span></header>
+  return `<section class="panel"><header><h2>Mutasi stok</h2><span class="hint">${tfRoute(f.from)}</span></header>
     <div class="body"><div class="row" style="gap:12px;flex-wrap:wrap;align-items:flex-end">
       <label>Dari<br><select id="tfFFrom">${froms.map(v => opt(v, f.from)).join("")}</select></label>
       <label>Ke<br><select id="tfFTo">${tos.map(v => opt(v, f.to)).join("")}</select></label>
@@ -69,7 +70,7 @@ function tfFormHtml() {
           <td class="n">${it ? (a ? q2(a[0]) : "0") : "—"}</td><td class="n"><input type="number" step="any" min="0" data-tfrow="${i}|qty" value="${esc(r.qty)}" style="width:110px;${over ? "border-color:var(--tomato)" : ""}"></td>
           <td>${esc(it ? it.uom || "" : "")}</td><td class="n">${a ? fmt(Math.round(num(a[1]))) : "—"}</td><td><button class="btn sm" data-tfdelrow="${i}" aria-label="Hapus baris">✕</button></td></tr>`; }).join("")}
     </tbody></table></div>
-    <div class="row" style="gap:8px;margin-top:10px"><button class="btn" id="tfAddRow">+ Tambah item</button><span style="flex:1"></span><button class="btn" id="tfReset">Kosongkan</button><button class="btn primary" id="tfSave">Kirim</button></div>
+    <div class="row" style="gap:8px;margin-top:10px"><button class="btn" id="tfAddRow">+ Tambah item</button><span style="flex:1"></span><button class="btn" id="tfReset">Kosongkan</button><button class="btn primary" id="tfSave">Simpan mutasi</button></div>
     </div></section>`;
 }
 

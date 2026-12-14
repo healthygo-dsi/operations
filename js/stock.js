@@ -3,7 +3,7 @@
 "use strict";
 
 const STK_KIND = { s_out: "out", s_return: "return", s_waste: "waste" };
-const STK_LABEL = { out: "Out", return: "Return", waste: "Waste", in: "In (GR)", tin: "Transfer masuk", tout: "Transfer keluar", pin: "Hasil produksi", pout: "Bahan produksi" };
+const STK_LABEL = { out: "Out", return: "Return", waste: "Waste", in: "In (GR)", tin: "Mutasi masuk", tout: "Mutasi keluar", pin: "Hasil produksi", pout: "Bahan produksi" };
 S.stk = { cache: {}, loading: {}, form: null, q: "", pg: {}, from: "", to: "", batch: "", grp: "", itemQ: "", cardItem: "", opFrom: "", opTo: "", start: null, maps: null };
 
 // cache data async: key -> {data, err}; render ulang setelah selesai
@@ -206,8 +206,8 @@ function stkCostModel(sum, box, b, batches) {
   const cpb = batch => box[batch] ? fc(batch, "") / box[batch] : null;
   const unp = sum.filter(r => r.batch <= b && num(r.unpriced) > 0).reduce((s, r) => s + num(r.unpriced), 0);
   const hasTin = sum.some(r => r.kind === "tin"), hasTout = sum.some(r => r.kind === "tout"), hasP = sum.some(r => r.kind === "pin" || r.kind === "pout");
-  const mv = [["Stock awal", (x, g) => upto(x, g)], ["Stock in (GR)", (x, g) => agg(x, g, ["in"])], ...(hasTin ? [["Transfer masuk", (x, g) => agg(x, g, ["tin"])]] : []), ...(hasP ? [["Hasil produksi (resep)", (x, g) => agg(x, g, ["pin"])], ["Bahan dipakai produksi", (x, g) => agg(x, g, ["pout"])]] : []),
-    ["Stock out", (x, g) => agg(x, g, ["out"])], ["Return", (x, g) => agg(x, g, ["return"])], ...(hasTout ? [["Transfer keluar", (x, g) => agg(x, g, ["tout"])]] : []),
+  const mv = [["Stock awal", (x, g) => upto(x, g)], ["Stock in (GR)", (x, g) => agg(x, g, ["in"])], ...(hasTin ? [["Mutasi masuk", (x, g) => agg(x, g, ["tin"])]] : []), ...(hasP ? [["Hasil produksi (resep)", (x, g) => agg(x, g, ["pin"])], ["Bahan dipakai produksi", (x, g) => agg(x, g, ["pout"])]] : []),
+    ["Stock out", (x, g) => agg(x, g, ["out"])], ["Return", (x, g) => agg(x, g, ["return"])], ...(hasTout ? [["Mutasi keluar", (x, g) => agg(x, g, ["tout"])]] : []),
     ["Food Cost (Out − Return)", (x, g) => fc(x, g), 1], ["Sisa stock", (x, g) => upto(x, g) + agg(x, g, STK_IN_K) - agg(x, g, STK_OUT_K)], ["Waste (rekap)", (x, g) => agg(x, g, ["waste"]), 2]]
     .map(([l, fn, st]) => ({ label: l, st, bb: Math.round(fn(b, "Bahan Baku")), pk: Math.round(fn(b, "Packaging")), tot: Math.round(fn(b, "")), prev: prev ? Math.round(fn(prev, "")) : null }));
   const catOf = r => r.category || "Tanpa kategori";
@@ -277,7 +277,7 @@ function vStockOpname() {
     <span class="row" style="gap:6px"><label class="muted" for="stkOpFrom">Dari</label><input type="date" id="stkOpFrom" value="${esc(S.stk.opFrom)}"><label class="muted" for="stkOpTo">s/d</label><input type="date" id="stkOpTo" value="${esc(S.stk.opTo)}"></span>
     <select id="stkGrp" aria-label="Jenis"><option value="">Semua jenis</option>${["Bahan Baku", "Packaging"].map(g => `<option ${S.stk.grp === g ? "selected" : ""}>${g}</option>`).join("")}</select>
     <input type="search" id="stkItemQ" placeholder="Cari item" value="${esc(S.stk.itemQ)}" style="max-width:200px"><button class="btn sm" id="stkOpXls">Unduh Excel</button></header>
-    <p class="hint" style="padding:0 18px">Berdasarkan tanggal kejadian. Sisa = saldo sebelum "Dari" + In − Out + Return − Kirim (transfer keluar) di dalam rentang. In termasuk transfer masuk. Waste hanya rekap. Pakai untuk mencocokkan dengan stok fisik gudang.</p>`;
+    <p class="hint" style="padding:0 18px">Berdasarkan tanggal kejadian. Sisa = saldo sebelum "Dari" + In − Out + Return − Kirim (mutasi keluar) di dalam rentang. In termasuk transfer masuk. Waste hanya rekap. Pakai untuk mencocokkan dengan stok fisik gudang.</p>`;
   if (stkLoading(c)) return h + stkLoading(c) + "</section>";
   const qq = S.stk.itemQ.trim().toLowerCase(), rows = c.data.filter(r => (!S.stk.grp || r.grp === S.stk.grp) && (!qq || r.item.toLowerCase().includes(qq)));
   const sisa = r => [num(r.aw_q) + num(r.in_q) - num(r.out_q) + num(r.ret_q) - num(r.tf_q), num(r.aw_a) + num(r.in_a) - num(r.out_a) + num(r.ret_a) - num(r.tf_a)];
@@ -321,7 +321,7 @@ function vStockCard() {
     </tbody></table></div>
     <header style="border-top:1px solid var(--line)"><h2>Semua transaksi</h2></header>
     <div class="tw"><table><thead><tr><th>Tanggal</th><th>Jenis</th><th>Referensi</th><th>Batch</th><th>Tgl menu</th><th class="n">Qty</th><th class="n">Harga</th><th class="n">Total (Rp)</th><th class="n">Saldo qty</th><th class="n">Saldo Rp</th><th class="n">Rata-rata</th><th>Keterangan</th></tr></thead><tbody>
-      ${rows.slice().reverse().map(r => `<tr><td>${fmtDate(r.date)}</td><td>${r.kind === "in" ? '<span class="pill ok">In (GR)</span>' : r.kind === "tin" ? '<span class="pill ok">Transfer masuk</span>' : r.kind === "pin" ? '<span class="pill ok">Hasil produksi</span>' : r.kind === "pout" ? '<span class="pill due">Bahan produksi</span>' : r.kind === "tout" ? '<span class="pill due">Transfer keluar</span>' : r.kind === "out" ? '<span class="pill due">Out</span>' : r.kind === "return" ? '<span class="pill type">Return</span>' : '<span class="pill late">Waste</span>'}</td>
+      ${rows.slice().reverse().map(r => `<tr><td>${fmtDate(r.date)}</td><td>${r.kind === "in" ? '<span class="pill ok">In (GR)</span>' : r.kind === "tin" ? '<span class="pill ok">Mutasi masuk</span>' : r.kind === "pin" ? '<span class="pill ok">Hasil produksi</span>' : r.kind === "pout" ? '<span class="pill due">Bahan produksi</span>' : r.kind === "tout" ? '<span class="pill due">Mutasi keluar</span>' : r.kind === "out" ? '<span class="pill due">Out</span>' : r.kind === "return" ? '<span class="pill type">Return</span>' : '<span class="pill late">Waste</span>'}</td>
         <td>${["in", "tin", "tout", "pin", "pout"].includes(r.kind) || String(r.ref).startsWith("TF") ? esc(r.ref) + (r.by ? ' <span class="muted">· ' + esc(r.by) + "</span>" : "") : '<span class="muted">' + esc(r.by || "") + "</span>"}</td><td>${esc(bLabel(r.batch))}</td><td>${r.menu_date ? fmtDate(r.menu_date) : ""}</td>
         <td class="n">${r.kind === "out" || r.kind === "tout" || r.kind === "pout" ? "−" : r.kind === "waste" ? "(" : ""}${q2(r.qty)}${r.kind === "waste" ? ")" : ""}</td><td class="n">${fmt(Math.round(r.price))}${r.kind === "in" && !r.priced ? " ⚠" : ""}</td><td class="n">${fmt(Math.round(r.amount))}</td>
         <td class="n">${q2(r.bal_qty)}</td><td class="n">${fmt(Math.round(r.bal_amt))}</td><td class="n">${fmt(Math.round(r.avg))}</td><td>${esc(r.note || "")}</td></tr>`).join("")}

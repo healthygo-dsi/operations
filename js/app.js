@@ -1,4 +1,4 @@
-/* HealthyGo Akuntansi - logika aplikasi (diekstrak dari artifact claude.ai). */
+/* HealthyGo Operation - logika aplikasi (diekstrak dari artifact claude.ai). */
 "use strict";
 const BRANCHES = ["CK Kapuk", "CK Pamulang", "Bandung", "Batam", "Lampung", "Medan", "Palembang", "Pekanbaru", "Semarang", "Yogyakarta", "Bali", "Balikpapan", "Banjar", "Banjarmasin", "Lombok", "Makassar", "Samarinda", "Surabaya", "DC"];
 const BATCHES = [];   // diisi dari Master Batch (batch.js): "2026-B46", urut tanggal
@@ -49,7 +49,7 @@ const TYPES = {
 };
 const VIEWS = { home: "Main Dashboard", dashboard: "Dashboard", pembelian: "Purchase", detail: "Purchase Detail", pembayaran: "Payment", stokawal: "Stock Awal", stokberjalan: "Stock Akhir", recap: "Cost Recap",
   b_dashboard: "Dashboard", b_pembelian: "Purchase", b_detail: "Purchase Detail", b_pembayaran: "Payment", b_stok: "Update Stock", report: "Laporan", akun: "Users", setting: "Settings",
-  s_in: "Stok In", s_out: "Out", s_return: "Return", s_waste: "Waste", s_fix: "Padanan Item", s_cost: "Food Cost", s_opname: "Stok Opname", s_card: "Kartu Stok", s_tf: "Transfer Stok", s_resep: "Resep" };
+  s_in: "Stok In", s_out: "Out", s_return: "Return", s_waste: "Waste", s_fix: "Padanan Item", s_cost: "Food Cost", s_opname: "Stok Opname", s_card: "Kartu Stok", s_tf: "Mutasi Stok", s_resep: "Resep" };
 const XVIEWS = {};   // view tambahan (diisi stock.js)
 const viewKind = v => String(v || "").startsWith("b_") ? "bulk" : "single";
 const viewTitle = () => (VIEWS[S.view] ? (["akun", "setting", "report"].includes(S.view) ? "Administrator · " : S.view === "home" ? "" : String(S.view).startsWith("s_") ? "Stok · " : (viewKind(S.view) === "bulk" ? "Bulk Order · " : "Regular Order · ")) + VIEWS[S.view] : "") + (S.branch && S.view !== "home" ? " · " + S.branch : "");
@@ -403,7 +403,7 @@ function vStok(mode) {
   const opt = (v, l, cur) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(l)}</option>`;
   const head = `<section class="panel"><div class="body row" style="gap:14px">
       <span class="row" style="gap:6px"><label for="skBranch" class="muted">Branch</label><select id="skBranch">${branchOptsHtml(S.branch, "— pilih branch —")}</select></span>
-      <span class="row" style="gap:6px"><label for="skBatch" class="muted">Batch</label>${batchPicker("skBatch", S.stkBatch, { list: skList })}</span>
+      <span class="row" style="gap:6px">${batchPicker("skBatch", S.stkBatch, { list: skList })}</span>
       <span class="hint">${mode === "awal" ? "Isi stok yang tersisa dari batch sebelumnya, sebagai stok awal batch ini." : mode === "bulk" ? "Isi hasil hitung fisik stok Bulk Order (bahan baku, packaging, asset). Stok sebelumnya diambil dari update stok terakhir." : "Stock Akhir hanya untuk batch berjalan. Isi hasil hitung fisik stok sekarang. Pemakaian = stock awal + pembelian batch ini − stock akhir."}</span>
     </div></section>`;
   if (!S.branch) return head + '<section class="panel"><div class="empty">Pilih branch dulu untuk mengisi stok.</div></section>';
@@ -560,7 +560,7 @@ function vRecap() {
   const inp0 = S.branch && S.stkBatch ? rcInputs(S.branch, S.stkBatch) : null;
   const head = `<section class="panel"><div class="body row" style="gap:14px">
       <span class="row" style="gap:6px"><label for="rcBranch" class="muted">Branch</label><select id="rcBranch">${branchOptsHtml(S.branch, "— pilih branch —")}</select></span>
-      <span class="row" style="gap:6px"><label for="rcBatch" class="muted">Batch</label>${batchPicker("rcBatch", S.stkBatch)}</span>
+      <span class="row" style="gap:6px">${batchPicker("rcBatch", S.stkBatch)}</span>
       <span class="row" style="gap:6px"><span class="muted">Periode batch</span><b>${esc(batchRangeLabel(S.stkBatch))}</b></span>
       <span style="flex:1"></span>
       ${inp0 ? `<button class="btn" id="rcCopy">Salin tabel</button><button class="btn pri" id="rcSave" ${S.canWrite ? "" : "disabled"}>Simpan recap</button>` : ""}
@@ -669,7 +669,7 @@ function vDetail() {
   const opt = (v, l, cur) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(l)}</option>`;
   return `<section class="panel"><div class="body row" style="gap:14px">
       <span class="row" style="gap:6px"><label for="dtBranch" class="muted">Branch</label><select id="dtBranch">${branchOptsHtml(S.branch, "Semua branch")}</select></span>
-      <span class="row" style="gap:6px"><label for="dtBatch" class="muted">Batch</label>${batchPicker("dtBatch", d.batch, { all: true })}</span>
+      <span class="row" style="gap:6px">${batchPicker("dtBatch", d.batch, { all: true })}</span>
       <span class="row" style="gap:6px"><label for="dtPt" class="muted">Jenis pembayaran</label><select id="dtPt">${payTypeOpts(d.pt)}</select></span>
       <span class="row" style="gap:6px"><label for="dtSt" class="muted">Status</label><select id="dtSt">${statusOpts(d.st)}</select></span>
       ${isBulk() ? `<span class="row" style="gap:6px"><label for="dtOt" class="muted">Tipe order</label><select id="dtOt">${opt("", "All", d.ot)}${ORDER_TYPES.map(k => opt(k, k, d.ot)).join("")}</select></span>` : ""}
@@ -719,6 +719,8 @@ function renderDetailTable() {
   const pr = pgRows("dti_" + S.kind, JSON.stringify([d, S.branch, S.byear.dtBatch]), rows);
   el.innerHTML = `<div class="tw"><table><thead><tr><th>Tanggal</th><th>Branch</th><th>Batch</th><th>No PO</th><th>No GR</th><th>Status bayar</th><th>Jenis pembayaran</th>${isBulk() ? "<th>Tipe order</th>" : ""}<th>Supplier</th><th>Kategori</th><th>Item Name</th><th class="n">Qty</th><th>UOM</th><th class="n">Harga (Rp)</th><th class="n">Jumlah (Rp)</th><th>Cost center</th></tr></thead><tbody>${pr.rows.map(r => `<tr class="click" data-txn="${r.b.id}"><td style="white-space:nowrap">${fmtDate(r.b.date)}</td><td>${esc(r.b.branch || "—")}</td><td>${esc(bFull(r.b.batch) || "—")}</td><td style="white-space:nowrap">${esc(r.b.whPo || r.b.no)}</td><td style="white-space:nowrap">${esc(r.b.whGr || "—")}</td><td>${statusPill(r.b)}</td><td>${esc(r.b.payType || "Full Payment")}</td>${isBulk() ? `<td>${esc(r.b.orderType || "Bahan Baku")}</td>` : ""}<td>${esc(r.who)}</td><td>${esc(r.i.kategori || "—")}</td><td><b>${esc(r.i.desc)}</b>${r.i.sku ? `<div class="hint">${esc(r.i.sku)}</div>` : ""}</td><td class="n">${fmtQty(r.i.qty)}${buyHint(r.i)}</td><td>${esc(r.i.uom || "")}</td><td class="n">${fmt(r.i.price)}</td><td class="n">${fmt(r.i.amount)}</td><td>${esc(r.i.cat || "")}</td></tr>`).join("")}<tr class="tot"><td colspan="${isBulk() ? 14 : 13}">Total ${rows.length} item dari ${pos} PO</td><td class="n">${fmt(total)}</td><td></td></tr></tbody></table></div>${pr.pager}`;
 }
+const poNo = t => (t && (t.whPo || (t.whGr ? "" : t.no))) || "—";   // kode PO (PO…), bukan kode GR (PB…)
+const grNo = t => (t && t.whGr) || "—";
 const poKey = b => b.whPo ? "wh:" + b.whPo : "id:" + b.id;
 // Purchase Detail › Per No PO: klik = semua item PO beserta No GR & fotonya
 async function openPoDetail(key) {
@@ -835,7 +837,7 @@ function vDashboard() {
   const opt = (v, l, cur) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(l)}</option>`;
   return `<section class="panel"><div class="body row" style="gap:14px">
       <span class="row" style="gap:6px"><label for="dBranch2" class="muted">Branch</label><select id="dBranch2">${branchOptsHtml(S.branch, "Semua branch")}</select></span>
-      <span class="row" style="gap:6px"><label for="dBatch" class="muted">Batch</label>${batchPicker("dBatch", fBatch, { all: true })}</span>
+      <span class="row" style="gap:6px">${batchPicker("dBatch", fBatch, { all: true })}</span>
       ${isBulk() ? `<span class="row" style="gap:6px"><label for="dOT" class="muted">Tipe order</label><select id="dOT">${opt("", "All", fOT)}${ORDER_TYPES.map(k => opt(k, k, fOT)).join("")}</select></span>` : ""}
       <span class="row" style="gap:6px"><label for="dCC" class="muted">Cost center</label><select id="dCC">${opt("", "Semua cost center", fCC)}${ccList().map(c => opt(c.key, c.label, fCC)).join("")}</select></span>
       <span class="row" style="gap:6px"><label for="dScope" class="muted">Cakupan</label><select id="dScope">${opt("period", "Periode terpilih (" + monthLabel(period()) + ")", scope)}${opt("all", "Semua periode", scope)}</select></span>
@@ -851,7 +853,7 @@ function vDashboard() {
   </section>
   ${dashCharts(bills, byBranch, byBatch, tot, scope, share, fBatch)}
   <section class="panel"><header><h2>Belum dibayar</h2><span class="hint">Urut tanggal PO terlama</span></header>
-    ${pendingAll.length ? `<div class="tw"><table><thead><tr><th>Tanggal PO</th><th>Status</th><th>Branch</th><th>Batch</th><th>No. PO</th><th>Supplier</th><th>Jenis pembayaran</th><th>${isBulk() ? "Tipe order" : "Cost center"}</th><th class="n">Total PO (Rp)</th>${isBulk() ? '<th class="n">Dibayar (Rp)</th>' : ""}<th class="n">Sisa${fCC ? " porsi " + esc(fCC) : ""} (Rp)</th><th></th></tr></thead><tbody>${pendPg.rows.map(x => `<tr class="click" data-txn="${x.id}"><td>${fmtDate(x.date)}</td><td>${statusPill(x)}</td><td>${esc(x.branch || "—")}</td><td>${esc(bFull(x.batch) || "—")}</td><td style="white-space:nowrap">${esc(x.no)}</td><td>${esc(who_(x))}</td><td>${esc(x.payType || "Full Payment")}</td><td>${esc(isBulk() ? x.orderType || "Bahan Baku" : [...new Set((x.items || []).map(i => i.cat).filter(Boolean))].join(", ") || "—")}</td><td class="n">${fmt(x.total)}</td>${isBulk() ? `<td class="n">${paidFor(x.id) ? fmt(paidFor(x.id)) : "—"}</td>` : ""}<td class="n"><b>${fmt(pend(x))}</b>${fCC && share(x) < 1 ? `<div class="muted" style="font-size:12px">sisa PO ${fmt(outstanding(x))}</div>` : ""}</td><td>${canPayPO(x) ? `<button class="btn sm pri" data-pay="${x.id}">${x.whGr ? "Buka di Payment" : "Bayar"}</button>` : ""}</td></tr>`).join("")}<tr class="tot"><td colspan="${isBulk() ? 10 : 9}">Total belum dibayar (${pendingAll.length} PO)</td><td class="n">${fmt(pendTotal)}</td><td></td></tr></tbody></table></div>${pendPg.pager}` : '<div class="empty">Tidak ada pending pembayaran untuk filter ini.</div>'}
+    ${pendingAll.length ? `<div class="tw"><table><thead><tr><th>Tanggal PO</th><th>Status</th><th>Branch</th><th>Batch</th><th>No PO</th><th>No GR</th><th>Supplier</th><th>Jenis pembayaran</th><th>${isBulk() ? "Tipe order" : "Cost center"}</th><th class="n">Total PO (Rp)</th>${isBulk() ? '<th class="n">Dibayar (Rp)</th>' : ""}<th class="n">Sisa${fCC ? " porsi " + esc(fCC) : ""} (Rp)</th><th></th></tr></thead><tbody>${pendPg.rows.map(x => `<tr class="click" data-txn="${x.id}"><td>${fmtDate(x.date)}</td><td>${statusPill(x)}</td><td>${esc(x.branch || "—")}</td><td>${esc(bFull(x.batch) || "—")}</td><td style="white-space:nowrap">${esc(poNo(x))}</td><td style="white-space:nowrap">${esc(grNo(x))}</td><td>${esc(who_(x))}</td><td>${esc(x.payType || "Full Payment")}</td><td>${esc(isBulk() ? x.orderType || "Bahan Baku" : [...new Set((x.items || []).map(i => i.cat).filter(Boolean))].join(", ") || "—")}</td><td class="n">${fmt(x.total)}</td>${isBulk() ? `<td class="n">${paidFor(x.id) ? fmt(paidFor(x.id)) : "—"}</td>` : ""}<td class="n"><b>${fmt(pend(x))}</b>${fCC && share(x) < 1 ? `<div class="muted" style="font-size:12px">sisa PO ${fmt(outstanding(x))}</div>` : ""}</td><td>${canPayPO(x) ? `<button class="btn sm pri" data-pay="${x.id}">${x.whGr ? "Buka di Payment" : "Bayar"}</button>` : ""}</td></tr>`).join("")}<tr class="tot"><td colspan="${isBulk() ? 11 : 10}">Total belum dibayar (${pendingAll.length} PO)</td><td class="n">${fmt(pendTotal)}</td><td></td></tr></tbody></table></div>${pendPg.pager}` : '<div class="empty">Tidak ada pending pembayaran untuk filter ini.</div>'}
   </section>
   <section class="panel"><header><h2>Per branch</h2></header>${sumTable(byBranch, "Branch", false, true)}</section>
   <section class="panel"><header><h2>Per batch</h2></header>${sumTable(byBatch, "Batch", true, true)}</section>
@@ -903,7 +905,7 @@ function vHome() {
   <section class="panel"><header><h2>Per branch</h2></header>
     ${brRows.length ? `<div class="tw"><table><thead><tr><th>Branch</th><th class="n">Regular (Rp)</th><th class="n">Bulk (Rp)</th><th class="n">Total (Rp)</th><th class="n">Dibayar (Rp)</th><th class="n">Sisa (Rp)</th><th>Progres bayar</th></tr></thead><tbody>${brRows.map(([k, a]) => `<tr><td><b>${esc(k)}</b></td><td class="n">${fmt(a.reg)}</td><td class="n">${fmt(a.bulk)}</td><td class="n">${fmt(a.reg + a.bulk)}</td><td class="n">${fmt(a.bayar)}</td><td class="n">${round(a.sisa) ? fmt(a.sisa) : "—"}</td><td style="min-width:140px">${bar(a.bayar, a.reg + a.bulk)}</td></tr>`).join("")}</tbody></table></div>` : '<div class="empty">Belum ada pembelian untuk filter ini.</div>'}</section>
   <section class="panel"><header><h2>Belum dibayar</h2><span class="hint">Regular dan Bulk, urut tanggal PO terlama</span></header>
-    ${pendAll.length ? `<div class="tw"><table><thead><tr><th>Tanggal PO</th><th>Order</th><th>Branch</th><th>Batch</th><th>No. PO</th><th>Supplier</th><th>Jenis pembayaran</th><th class="n">Total PO (Rp)</th><th class="n">Dibayar (Rp)</th><th class="n">Sisa (Rp)</th><th></th></tr></thead><tbody>${pendPg.rows.map(x => `<tr class="click" data-txn="${x.id}"><td>${fmtDate(x.date)}</td><td>${kindOf(x) === "bulk" ? "Bulk · " + esc(x.orderType || "Bahan Baku") : "Regular"}</td><td>${esc(x.branch || "—")}</td><td>${esc(bFull(x.batch) || "—")}</td><td style="white-space:nowrap">${esc(x.no)}</td><td>${esc(who_(x))}</td><td>${esc(x.payType || "Full Payment")}</td><td class="n">${fmt(x.total)}</td><td class="n">${paidTo(x) ? fmt(paidTo(x)) : "—"}</td><td class="n"><b>${fmt(outstanding(x))}</b></td><td>${canPayPO(x) ? `<button class="btn sm pri" data-pay="${x.id}">${x.whGr ? "Buka di Payment" : "Bayar"}</button>` : ""}</td></tr>`).join("")}<tr class="tot"><td colspan="9">Total belum dibayar (${pendAll.length} PO)</td><td class="n">${fmt(pendTot)}</td><td></td></tr></tbody></table></div>${pendPg.pager}` : '<div class="empty">Tidak ada PO yang belum dibayar.</div>'}</section>`;
+    ${pendAll.length ? `<div class="tw"><table><thead><tr><th>Tanggal PO</th><th>Order</th><th>Branch</th><th>Batch</th><th>No PO</th><th>No GR</th><th>Supplier</th><th>Jenis pembayaran</th><th class="n">Total PO (Rp)</th><th class="n">Dibayar (Rp)</th><th class="n">Sisa (Rp)</th><th></th></tr></thead><tbody>${pendPg.rows.map(x => `<tr class="click" data-txn="${x.id}"><td>${fmtDate(x.date)}</td><td>${kindOf(x) === "bulk" ? "Bulk · " + esc(x.orderType || "Bahan Baku") : "Regular"}</td><td>${esc(x.branch || "—")}</td><td>${esc(bFull(x.batch) || "—")}</td><td style="white-space:nowrap">${esc(poNo(x))}</td><td style="white-space:nowrap">${esc(grNo(x))}</td><td>${esc(who_(x))}</td><td>${esc(x.payType || "Full Payment")}</td><td class="n">${fmt(x.total)}</td><td class="n">${paidTo(x) ? fmt(paidTo(x)) : "—"}</td><td class="n"><b>${fmt(outstanding(x))}</b></td><td>${canPayPO(x) ? `<button class="btn sm pri" data-pay="${x.id}">${x.whGr ? "Buka di Payment" : "Bayar"}</button>` : ""}</td></tr>`).join("")}<tr class="tot"><td colspan="10">Total belum dibayar (${pendAll.length} PO)</td><td class="n">${fmt(pendTot)}</td><td></td></tr></tbody></table></div>${pendPg.pager}` : '<div class="empty">Tidak ada PO yang belum dibayar.</div>'}</section>`;
 }
 /* ---------- charts ---------- */
 const ICONS = {"buy": "<path d=\"M3 4h2l2.5 11h10L20 7H7\"/><circle cx=\"9\" cy=\"19\" r=\"1.5\"/><circle cx=\"17\" cy=\"19\" r=\"1.5\"/>", "ok": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M8 12l3 3 5-6\"/>", "wait": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 7v5l3 2\"/>", "late": "<path d=\"M12 3l9 16H3z\"/><path d=\"M12 10v4M12 17v.5\"/>", "box": "<path d=\"M3 7l9-4 9 4-9 4z\"/><path d=\"M3 7v10l9 4 9-4V7M12 11v10\"/>", "pct": "<path d=\"M19 5L5 19\"/><circle cx=\"7\" cy=\"7\" r=\"2.5\"/><circle cx=\"17\" cy=\"17\" r=\"2.5\"/>", "layers": "<path d=\"M12 3l9 5-9 5-9-5z\"/><path d=\"M3 13l9 5 9-5\"/>", "coin": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .8-3 2s1.3 1.7 3 2 3 .8 3 2-1.3 2-3 2c-1.4 0-2.5-.5-3-1.5M12 6v12\"/>"};
@@ -1567,7 +1569,7 @@ function openDetail(id) {
   h += `<div class="formfoot"><span class="sum"></span>${canPay ? `<button class="btn pri" data-pay="${t.id}">${t.type === "invoice" ? "Terima pembayaran" : t.whGr && kindOf(t) === "single" ? "Approve / Reject" : "Bayar tagihan"}</button>` : ""}
     ${canW && (t.type !== "billpay" || canDeletePay()) ? `<button class="btn danger" id="delTx" data-id="${t.id}" ${locked ? 'disabled title="Hapus pembayarannya dulu"' : ""}>Hapus transaksi</button>` : ""}<span class="err" id="fErr" role="alert">${locked ? "" : ""}</span></div>`;
   if (locked && canW) h += '<p class="hint">Transaksi ini sudah punya pembayaran. Hapus pembayarannya dulu bila ingin menghapus.</p>';
-  F = null; openModal((kindOf(t) === "bulk" ? "Bulk Order · " : "") + TYPES[t.type]?.label + " " + t.no, h);
+  F = null; openModal((kindOf(t) === "bulk" ? "Bulk Order · " : "") + TYPES[t.type]?.label + " " + (t.whGr ? t.whPo + " · GR " + t.whGr : t.no), h);
 }
 async function saveBranch(btn) {
   const b = $("#dBranch").value; if (!myBranches().includes(b)) { $("#fErr").textContent = "Pilih branch."; return; }

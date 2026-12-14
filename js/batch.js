@@ -56,8 +56,8 @@ function batchPicker(id, cur, opt = {}) {
   if (yr === undefined) yr = opt.all ? (cur ? bYearOf(cur) : "") : (bYearOf(cur) || bYearOf(currentBatch()) || years[0] || "");
   const shown = list.filter(k => !yr || bYearOf(k) === +yr).reverse();
   const o = (v, l, c) => `<option value="${esc(v)}" ${String(v) === String(c) ? "selected" : ""}>${esc(l)}</option>`;
-  return `<select id="${id}Y" data-byear="${id}" aria-label="Tahun">${opt.all ? o("", "Semua tahun", yr) : ""}${years.map(y => o(y, y, yr)).join("")}</select>`
-    + `<select id="${id}" aria-label="Batch">${opt.all ? o("", "Semua batch", cur) : ""}${shown.map(k => o(k, bLabel(k) + (batchRangeShort(k) ? " (" + batchRangeShort(k) + ")" : yr ? "" : " · " + bYearOf(k)), cur)).join("")}</select>`;
+  return `<label for="${id}Y" class="muted">Tahun</label><select id="${id}Y" data-byear="${id}">${opt.all ? o("", "Semua tahun", yr) : ""}${years.map(y => o(y, y, yr)).join("")}</select>`
+    + `<label for="${id}" class="muted" style="margin-left:6px">Batch</label><select id="${id}">${opt.all ? o("", "Semua batch", cur) : ""}${shown.map(k => o(k, bLabel(k) + (batchRangeShort(k) ? " (" + batchRangeShort(k) + ")" : yr ? "" : " · " + bYearOf(k)), cur)).join("")}</select>`;
 }
 // setelah tahun diganti: filter -> "semua batch" di tahun itu; input -> batch terbaru di tahun itu
 const BATCH_HOOKS = {
