@@ -239,7 +239,7 @@ function route() { let h = location.hash.slice(1); if (h === "recap") { h = "das
   if (h === "pembelian" || h === "b_pembelian") { h = "s_in"; history.replaceState(null, "", "#s_in"); } S.view = VIEWS[h] ? h : "home"; render(); }
 function render() {
   S.kind = viewKind(S.view);
-  $("#viewTitle").textContent = viewTitle();
+  $("#viewTitle").textContent = viewTitle(); document.body.dataset.view = S.view;
   document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("on", a.dataset.v === S.view));
   const v = $("#view");
   let html = "";

@@ -346,15 +346,24 @@ async function deleteBranchDoc(btn) {
 /* --- sesi login: auto logout 30 menit, pengecualian per username --- */
 function setSesi() {
   if (!S.idleEx) { S.idleEx = { loading: true, list: [] }; S.db.settingGet("idle_exempt").then(v => { S.idleEx = { list: String(v || "").split(/[\s,;]+/).map(x => x.trim().toLowerCase()).filter(Boolean) }; render(); }).catch(() => { S.idleEx = { list: [] }; render(); }); }
-  const ex = new Set(S.idleEx.list || []), users = (S.users || []).slice().sort((a, b) => (a.username || "").localeCompare(b.username || ""));
+  const ex = new Set(S.idleEx.list || []), q = (S.sesQ || "").toLowerCase();
+  const all = (S.users || []).slice().sort((a, b) => (a.username || "").localeCompare(b.username || ""));
+  const users = all.filter(u => !q || [u.username, u.name, roleName(u.role), u.branch].join(" ").toLowerCase().includes(q) || (q === "dikecualikan" && ex.has(String(u.username).toLowerCase())));
   return `<section class="panel"><header><h2>Sesi login</h2><span class="hint">Akun otomatis keluar setelah 30 menit tanpa aktivitas (peringatan muncul 2 menit sebelumnya). Mode TV tidak ikut keluar.</span>
       ${isAdmin() ? '<button class="btn pri" id="sesSave">Simpan</button>' : ""}</header>
-    ${S.idleEx.loading ? '<div class="empty">Memuat…</div>' : `<div class="body"><p class="hint" style="margin-top:0">Centang username yang <b>tidak</b> ikut auto logout (mis. akun layar TV kantor). Berlaku saat akun itu login berikutnya.</p>
-      <div class="ses-grid">${users.map(u => `<label class="row" style="gap:8px;font-weight:500"><input type="checkbox" data-sesu="${esc(u.username)}" ${ex.has(String(u.username).toLowerCase()) ? "checked" : ""} ${isAdmin() ? "" : "disabled"}> <span><b>${esc(u.username)}</b> <span class="muted">${esc(u.name || "")} · ${esc(roleName(u.role))}</span></span></label>`).join("")}</div></div>`}
+    ${S.idleEx.loading ? '<div class="empty">Memuat…</div>' : `<div class="body"><p class="hint" style="margin-top:0">Centang username yang <b>tidak</b> ikut auto logout (mis. akun layar TV kantor). Berlaku saat akun itu login berikutnya. ${ex.size} dari ${all.length} akun dikecualikan.</p>
+      <div class="row" style="gap:8px;margin-bottom:10px"><input type="search" id="sesQ" value="${esc(S.sesQ || "")}" placeholder="Cari username, nama, role, branch" style="min-width:260px">
+        <button class="btn sm" id="sesOnly">Tampilkan yang dikecualikan</button><button class="btn sm" id="sesReset">Reset filter</button><span class="muted">${users.length} akun ditampilkan</span></div>
+      <div class="ses-grid" style="grid-template-rows:repeat(${Math.max(1, Math.min(25, users.length))}, auto)">${users.map(u => `<label class="row" style="gap:8px;font-weight:500"><input type="checkbox" data-sesu="${esc(u.username)}" ${ex.has(String(u.username).toLowerCase()) ? "checked" : ""} ${isAdmin() ? "" : "disabled"}> <span><b>${esc(u.username)}</b> <span class="muted">${esc(u.name || "")} · ${esc(roleName(u.role))}</span></span></label>`).join("")}</div></div>`}
   </section>`;
 }
+document.addEventListener("input", e => { if (e.target.id !== "sesQ") return; S.sesQ = e.target.value; clearTimeout(S.sesQT);
+  S.sesQT = setTimeout(() => { const pos = e.target.selectionStart; render(); const n = $("#sesQ"); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }, 300); });
+// centang disimpan sementara supaya tidak hilang saat filter berubah
+document.addEventListener("change", e => { const u = e.target.dataset && e.target.dataset.sesu; if (!u || !S.idleEx) return; const l = new Set(S.idleEx.list || []); if (e.target.checked) l.add(u.toLowerCase()); else l.delete(u.toLowerCase()); S.idleEx.list = [...l]; });
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("#sesReset,#sesOnly"); if (!b) return; S.sesQ = b.id === "sesOnly" ? "dikecualikan" : ""; render(); });
 document.addEventListener("click", async e => { const b = e.target.closest && e.target.closest("#sesSave"); if (!b) return;
-  const list = [...document.querySelectorAll("[data-sesu]")].filter(i => i.checked).map(i => i.dataset.sesu.toLowerCase());
+  const list = [...(S.idleEx.list || [])];
   b.disabled = true; try { await S.db.settingSet("idle_exempt", list.join(",")); S.idleEx = { list }; toast(list.length ? list.length + " username dikecualikan dari auto logout." : "Semua akun ikut auto logout."); } catch (er) { toast(er.message || String(er)); } b.disabled = false; });
 
 /* --- vendor (koleksi contacts, jenis Supplier) --- */

@@ -273,11 +273,10 @@ function vHomeCost() {
   const opt = (v, l, c) => `<option value="${esc(v)}" ${v === c ? "selected" : ""}>${esc(l)}</option>`;
   const months = [...new Set(BATCHES.map(b => ((batchPeriod(b) || {}).start || "").slice(0, 7)).filter(m => m && m <= todayStr().slice(0, 7)))].sort().reverse();
   const today2 = new Date().toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" });
-  let h = `<section class="hd-top">${homeTabs()}<div class="hd-date"><b>${esc(today2)}</b><span class="muted"> · Batch berjalan </span><b>${esc(cur ? bLabel(cur) : "—")}</b></div>
-      <span style="flex:1"></span>
-      <span class="row" style="gap:6px"><label for="hPer" class="muted">Periode</label><select id="hPer">${opt("batch", "Per batch", P.per)}${opt("month", "Per bulan", P.per)}</select>
+  let h = `<section class="hd-top">${homeTabs()}<span style="flex:1"></span><div class="hd-date"><b>${esc(today2)}</b><span class="muted"> · Batch berjalan </span><b>${esc(cur ? bLabel(cur) : "—")}</b></div>
+      <div class="hd-filters"><span class="row" style="gap:6px"><label for="hPer" class="muted">Periode</label><select id="hPer">${opt("batch", "Per batch", P.per)}${opt("month", "Per bulan", P.per)}</select>
         ${P.per === "month" ? `<select id="hMonth" aria-label="Bulan">${months.map(m => opt(m, monthLabel(m), S.hMonth || todayStr().slice(0, 7))).join("")}</select>` : batchPicker("hBatch", P.b, { list: BATCHES.filter(k => ((batchPeriod(k) || {}).start || "") <= todayStr()) })}</span>
-      ${homeBisSel()}<span class="row" style="gap:6px"><label for="hBranch" class="muted">Branch</label><select id="hBranch">${homeBranchOpts(hb)}</select></span></section>`;
+      ${homeBisSel()}<span class="row" style="gap:6px"><label for="hBranch" class="muted">Branch</label><select id="hBranch">${homeBranchOpts(hb)}</select></span></div></section>`;
   if (!P.batches.length) return h + `<section class="panel"><div class="empty">Belum ada batch di periode ini (cek Master Batch).</div></section>`;
   if (!data) return h + `<section class="panel"><div class="empty">Memuat data biaya…</div></section>`;
   const C0 = homeCostCalc(P.batches, data), Cp = homeCostCalc(P.prev, data), pick = C => hb ? (C.by(hb) || null) : C.T;
@@ -366,11 +365,10 @@ function vHomePo() {
   const opt = (v, l, c) => `<option value="${esc(v)}" ${v === c ? "selected" : ""}>${esc(l)}</option>`;
   S.hmCtx = { from: mFrom, to: mTo, branch: homeBranch(), kind: "" };
   const ki = (label, val, sub, b) => `<div class="hd-ki${b ? " click" : ""}"${b ? ` role="button" tabindex="0" title="Klik untuk rincian per PO" data-pmb="${b}" data-pmctx="home"` : ""}><span>${label}</span><b>${val}</b><small>${sub}</small></div>`;
-  return `<section class="hd-top">${homeTabs()}<div><b>${esc(today)}</b><span class="muted"> · Batch berjalan </span><b>${esc(cur ? bFull(cur) : "—")}</b></div>
-      <span style="flex:1"></span>
-      ${homeBisSel()}<span class="row" style="gap:6px"><label for="hBranch" class="muted">Branch</label><select id="hBranch">${homeBranchOpts(homeBranch())}</select></span>
+  return `<section class="hd-top">${homeTabs()}<span style="flex:1"></span><div class="hd-date"><b>${esc(today)}</b><span class="muted"> · Batch berjalan </span><b>${esc(cur ? bFull(cur) : "—")}</b></div>
+      <div class="hd-filters">${homeBisSel()}<span class="row" style="gap:6px"><label for="hBranch" class="muted">Branch</label><select id="hBranch">${homeBranchOpts(homeBranch())}</select></span>
       <span class="row" style="gap:6px"><label for="hScope" class="muted">Cakupan</label><select id="hScope">${opt("period", "Periode " + monthLabel(period()), scope)}${opt("all", "Semua periode", scope)}</select></span>
-      </section>
+      </div></section>
   <div class="hd-grid">
     <div class="hd-col">
       <section class="panel hd-card"><header><h2>Indikator utama · By PO</h2><span class="hint">${esc(scopeLbl)} · tanggal PO</span></header>
