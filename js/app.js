@@ -174,7 +174,8 @@ function buildMaster(rows, meta) {
     if (vendor) { const v = String(vendor).trim(); if (!vendors.has(normKey(v))) vendors.set(normKey(v), v); it.offers.push({ vendor: v, price: num(price) }); }
   }
   Object.values(byCat).forEach(list => list.sort((a, b) => a.name.localeCompare(b.name)));
-  S.master = { rows, cats: cats.sort((a, b) => a.localeCompare(b)), vendors: [...vendors.values()].sort((a, b) => a.localeCompare(b)), byKey, byCat, meta };
+  const catByName = {}; Object.values(byKey).forEach(it => { const n = normKey(it.name); if (!catByName[n]) catByName[n] = it.cat; });
+  S.master = { rows, cats: cats.sort((a, b) => a.localeCompare(b)), vendors: [...vendors.values()].sort((a, b) => a.localeCompare(b)), byKey, byCat, catByName, meta };
 }
 const buyHint = i => i.uomBuy && !uomEq(i.uomBuy, i.uom) ? `<div class="hint">beli ${fmtQty(i.qtyBuy)} ${esc(i.uomBuy)} × ${fmtQty(i.conv)}</div>` : "";
 function masterItem(cat, name) {
@@ -496,6 +497,8 @@ async function saveStok(btn) {
 const RC_COLS = ["Bahan Baku", "Bumbu", "Lainnya", "Karbohidrat", "Sayur", "Protein", "Buah/Pastry", "Gas LPG/Alam"];
 const RC_PAY = [["Petty Cash Advance", "Petty Cash"], ["Marketplace", "Marketplace"], ["Advance", "Advance"], ["Full Payment", "Full Payment"]];
 // null = indirect cost (Packaging, Non Food, dll.)
+// kategori untuk Cost Recap: kategori master item (Bumbu, Sayur, Buah, ...) lebih rinci daripada kategori GR API (Vegetable, BAHAN BAKU)
+const catOf = i => (S.master.catByName && S.master.catByName[normKey(i.desc || i.name || "")]) || i.kategori || "";
 function rcCol(k) {
   const s = String(k || "").toLowerCase().trim(); if (!s) return "Lainnya";
   if (/packag|non ?food|kemasan|kebersihan|peralatan|atk/.test(s)) return null;
@@ -503,9 +506,9 @@ function rcCol(k) {
   if (/bahan baku/.test(s)) return "Bahan Baku";
   if (/bumbu/.test(s)) return "Bumbu";
   if (/karbo|beras/.test(s)) return "Karbohidrat";
-  if (/sayur/.test(s)) return "Sayur";
+  if (/sayur|vegetable/.test(s)) return "Sayur";
   if (/protein|daging|ayam|ikan|seafood|susu & telur/.test(s)) return "Protein";
-  if (/buah|pastry|kue/.test(s)) return "Buah/Pastry";
+  if (/buah|fruit|pastry|kue/.test(s)) return "Buah/Pastry";
   return "Lainnya";
 }
 // urutan batch dari Master Batch (batch.js); periode Senin–Minggu, bisa lebih dari 1 minggu bila ada libur
@@ -541,10 +544,13 @@ function rcData(inp) {
   const ind = Object.fromEntries(RC_PAY.map(p => [p[0], 0])); let indUnpaid = 0;
   for (const b of bills) {
     const T = num(b.total) || 1; const paidShare = Math.min(1, Math.max(0, (num(b.total) - outstanding(b)) / T));
-    const row = rows.get(b.date) || (other.n++, other);
+    // tanggal di luar periode batch tetap tampil sebagai baris tanggalnya sendiri
+    let row = rows.get(b.date);
+    if (!row && b.date) { row = { date: b.date, c: z(), total: 0, paid: 0, unpaid: 0, outside: true }; rows.set(b.date, row); other.n++; }
+    if (!row) row = (other.n++, other);
     let indAmt = 0;
     for (const i of b.items || []) {
-      const col = rcCol(i.kategori), a = num(i.amount);
+      const col = rcCol(catOf(i)), a = num(i.amount);
       if (col === null) { indAmt += a; continue; }
       row.c[col] += a; row.total += a; total[col] += a; direct += a;
       row.paid += a * paidShare; row.unpaid += a * (1 - paidShare); dPaid += a * paidShare; dUnpaid += a * (1 - paidShare);
@@ -558,13 +564,13 @@ function rcData(inp) {
   // stok
   const stk = S.stock[stkId(branch, batch)]; const awal = z(), sisa = z(), pakaiStok = { v: 0 };
   let hasAwal = false, hasSisa = false;
-  stkAwalItems(branch, batch).items.forEach(i => { const col = rcCol(i.kategori); if (col === null) return; if (i.qty) { awal[col] += i.qty * i.price; hasAwal = true; } });
-  (stk ? stk.items : []).forEach(i => { const col = rcCol(i.kategori); if (col === null) return; const p = num(i.price); if (i.curQty !== "" && i.curQty !== undefined) { sisa[col] += num(i.curQty) * p; hasSisa = true; } if (i.usedQty !== "" && i.usedQty !== undefined) pakaiStok.v += num(i.usedQty) * p; });
+  stkAwalItems(branch, batch).items.forEach(i => { const col = rcCol(catOf(i)); if (col === null) return; if (i.qty) { awal[col] += i.qty * i.price; hasAwal = true; } });
+  (stk ? stk.items : []).forEach(i => { const col = rcCol(catOf(i)); if (col === null) return; const p = num(i.price); if (i.curQty !== "" && i.curQty !== undefined) { sisa[col] += num(i.curQty) * p; hasSisa = true; } if (i.usedQty !== "" && i.usedQty !== undefined) pakaiStok.v += num(i.usedQty) * p; });
   const sum = o => RC_COLS.reduce((s, c) => s + o[c], 0);
   const porsi = rcBoxOf(inp.branch, inp.batch) ?? 0, avg = num(inp.avgPrice), food = num(inp.foodCost);
   const tAwal = sum(awal), tSisa = sum(sisa);
   const seharusnya = tAwal + direct - food;
-  return { bills, start, days: [...rows.values()], other, total, direct, indirect, dPaid, dUnpaid, ind, indUnpaid, awal, sisa, tAwal, tSisa, hasAwal, hasSisa, stk, pakaiStok: pakaiStok.v, porsi, avg, food, seharusnya, variance: seharusnya - tSisa, income: porsi * avg, costTotal: direct + indirect };
+  return { bills, start, days: [...rows.values()].sort((a, b) => a.date.localeCompare(b.date)), other, total, direct, indirect, dPaid, dUnpaid, ind, indUnpaid, awal, sisa, tAwal, tSisa, hasAwal, hasSisa, stk, pakaiStok: pakaiStok.v, porsi, avg, food, seharusnya, variance: seharusnya - tSisa, income: porsi * avg, costTotal: direct + indirect };
 }
 function vRecap() {
   if (!BATCHES.includes(S.stkBatch)) S.stkBatch = defaultBatch(BATCHES.slice().reverse());
@@ -607,7 +613,7 @@ function renderRecap() {
     <section class="panel"><header><h2>Cost per box vs target</h2>${legend([["var(--c-paid)", "Di bawah target"], ["var(--tomato)", "Melebihi target"]])}<p>Garis tegak = target cost/box. ${d.porsi ? "" : "Isi total porsi agar cost/box terhitung."}</p></header>
       <div class="body chart">${targetBars(RC_COLS.map(c => ({ label: c, actual: per(d.total[c]), target: tg(c) })))}</div></section>
     <section class="panel"><header><h2>Cost harian</h2>${legend([["var(--c-paid)", "Paid"], ["var(--c-pend)", "Unpaid"]])}<p>${esc(batchRangeLabel(S.stkBatch))}</p></header>
-      <div class="body chart">${!d.days.some(r => r.total > 0) ? `<div class="empty">Belum ada PO bertanggal ${esc(batchRangeLabel(S.stkBatch))}.${d.other.n ? " Ada " + d.other.n + " PO batch ini dengan tanggal di luar periode; cek baris merah di tabel Direct Cost." : ""}</div>` : stackCols(d.days.map((r, i) => ({ label: ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"][i] + " " + (+r.date.slice(8)), a: r.paid, b: r.unpaid })))}</div></section>
+      <div class="body chart">${!d.days.some(r => r.total > 0) ? `<div class="empty">Belum ada PO bertanggal ${esc(batchRangeLabel(S.stkBatch))}.${d.other.n ? " Ada " + d.other.n + " PO batch ini bertanggal di luar periode; lihat baris bertanda \"di luar batch\" di tabel Direct Cost." : ""}</div>` : stackCols(d.days.map((r, i) => ({ label: ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"][new Date(r.date + "T00:00:00").getDay()] + " " + (+r.date.slice(8)), a: r.paid, b: r.unpaid })))}</div></section>
     <section class="panel"><header><h2>Alur stok</h2>${legend([["var(--c-paid)", "Masuk"], ["var(--c-pend)", "Keluar"], ["var(--ink)", "Saldo"]])}<p>Stok sebelumnya + purchase − food cost = sisa seharusnya, dibandingkan sisa aktual.</p></header>
       <div class="body chart">${waterfall([{ label: "Stok sebelumnya", v: d.tAwal, kind: "up" }, { label: "Purchase", v: d.direct, kind: "up" }, { label: "Food cost", v: d.food, kind: "down" }, { label: "Sisa seharusnya", v: d.seharusnya, kind: "total" }, { label: "Sisa aktual", v: d.tSisa, kind: "total" }])}
       <div class="row" style="justify-content:center;margin-top:8px"><span class="pill ${Math.abs(d.variance) < 1 ? "ok" : d.variance > 0 ? "late" : "due"}">Variance ${rp(d.variance)}${d.food ? " · " + pct(d.variance, d.food) + " dari food cost" : ""}</span></div></div></section>
@@ -618,8 +624,8 @@ function renderRecap() {
 
   <section class="panel"><header><h2>Direct Cost · ${esc(S.branch)} · ${esc(S.stkBatch)}</h2><span class="hint" id="rcState">${esc(state)}</span></header>
     <div class="tw"><table class="rct"><thead>${H}<th class="n">Paid</th><th class="n">Unpaid</th></tr></thead><tbody>
-      ${d.days.map(r => dayRow(r, fmtDate(r.date))).join("")}
-      ${d.other.n ? dayRow(d.other, '<span class="err">Di luar tanggal batch</span>') : ""}
+      ${d.days.map(r => dayRow(r, r.outside ? fmtDate(r.date) + ' <span class="pill late" title="Tanggal di luar periode batch">di luar batch</span>' : fmtDate(r.date))).join("")}
+      ${d.other.total ? dayRow(d.other, '<span class="err">Tanpa tanggal</span>') : ""}
       <tr class="tot"><td>Total Cost</td>${cells(d.total)}<td class="n">${fmt(d.direct)}</td><td class="n">${fmt(d.dPaid)}</td><td class="n">${fmt(d.dUnpaid)}</td></tr>
       <tr class="inrow"><td>Target Cost/box <span class="tag">isi</span></td>${RC_COLS.map(c => `<td class="n">${numIn("t:" + c, inp.targets[c] ?? "", "Target cost per box " + c, 90)}</td>`).join("")}<td class="n"><b>${fmt(tgTotal)}</b></td><td colspan="2"></td></tr>
       <tr><td>Purchase Cost/box</td>${RC_COLS.map(c => `<td class="n">${fmt(per(d.total[c]))}</td>`).join("")}<td class="n">${fmt(per(d.direct))}</td><td colspan="2"></td></tr>

@@ -158,16 +158,16 @@ function homeCostCalc(batches, data) {
   // direct cost DC: GR Bulk branch DC (sudah datang)
   let dcDirect = 0;
   const TXS = homeTx();
-  TXS.forEach(t => { if (t.type === "bill" && t.branch === "DC" && set.has(t.batch) && (!t.whGr || t.arrival)) (t.items || []).forEach(i => { if (rcCol(i.kategori) !== null) dcDirect += num(i.amount); }); });
+  TXS.forEach(t => { if (t.type === "bill" && t.branch === "DC" && set.has(t.batch) && (!t.whGr || t.arrival)) (t.items || []).forEach(i => { if (rcCol(catOf(i)) !== null) dcDirect += num(i.amount); }); });
   // direct & indirect cost: PO Regular batch ini, GR dihitung setelah tanggal kedatangan diisi (sama dengan Cost Recap)
   TXS.forEach(t => { if (t.type !== "bill" || kindOf(t) !== "single" || !set.has(t.batch) || (t.whGr && !t.arrival) || !t.branch || t.branch === "DC") return;
-    const L = locOf(t.branch, t.bisnis || "HG"), x = get(L); (t.items || []).forEach(i => { const a = num(i.amount); if (rcCol(i.kategori) === null) x.indirect += a; else { x.direct += a; bbOf(L, t.batch).direct += a; } }); });
+    const L = locOf(t.branch, t.bisnis || "HG"), x = get(L); (t.items || []).forEach(i => { const a = num(i.amount); if (rcCol(catOf(i)) === null) x.indirect += a; else { x.direct += a; bbOf(L, t.batch).direct += a; } }); });
   Object.values(S.stock || {}).forEach(v => { if (v && v.kind !== "bulk" && bisMatch(v.bisnis, S.hBis) && set.has(v.batch) && v.branch && v.branch !== "DC" && stkHasAkhir(v)) bbOf(locOf(v.branch, v.bisnis || "HG"), v.batch); });
   // pemakaian: hasil stok opname Audit (Stock Awal + direct cost + kiriman MW − Stock Akhir); bila Stock Akhir audit belum diisi, sementara pakai Out − Return sistem
   for (const x of m.values()) for (const [b, y] of x.bb) {
     const ak = (S.stock || {})[stkId(x.base, b, "single", x.bis)] || Object.values(S.stock || {}).find(v => v && lc(v.branch) === lc(x.base) && (v.bisnis || "HG") === x.bis && v.batch === b && v.kind !== "bulk");
     if (stkHasAkhir(ak)) {
-      const val = list => list.reduce((s, i) => rcCol(i.kategori) === null ? s : s + num(i.qty) * num(i.price), 0);
+      const val = list => list.reduce((s, i) => rcCol(catOf(i)) === null ? s : s + num(i.qty) * num(i.price), 0);
       const awal = val(stkAwalItems(ak.branch, b, x.bis).items), akhir = val(ak.items.filter(i => i.curQty !== "" && i.curQty != null).map(i => ({ kategori: i.kategori, qty: i.curQty, price: i.price })));
       x.pakai += awal + y.direct + y.mw - akhir; x.nAudit++;
     } else { x.pakai += y.out - y.ret; if (y.out || y.ret || y.direct) x.nSys++; }
