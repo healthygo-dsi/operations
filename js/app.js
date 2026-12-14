@@ -41,7 +41,7 @@ const TYPES = {
   app:      { label: "Settlement Aplikasi",prefix: "APP", module: "penjualan", hint: "Pencairan GoFood/GrabFood dikurangi komisi" },
   custpay:  { label: "Terima Pembayaran",  prefix: "RCV", module: "penjualan", hint: "Pelunasan invoice dari pelanggan" },
   bill:     { label: "Pembelian",          prefix: "PO", module: "pembelian", hint: "Belanja COGS atau supplies, tunai atau tempo" },
-  billpay:  { label: "Bayar Tagihan",      prefix: "PAY", module: "pembayaran", hint: "Pelunasan utang ke supplier" },
+  billpay:  { label: "Bayar Tagihan",      prefix: "OUT", module: "pembayaran", hint: "Pelunasan utang ke supplier" },
   spend:    { label: "Pengeluaran",        prefix: "KK",  module: "kas",       hint: "Belanja tunai, sewa, listrik, gaji, iklan" },
   receive:  { label: "Penerimaan Lain",    prefix: "KM",  module: "kas",       hint: "Setoran modal, pinjaman, pendapatan lain" },
   transfer: { label: "Transfer Dana",      prefix: "TRF", module: "kas",       hint: "Pindah uang antar kas dan bank" },
@@ -139,7 +139,7 @@ function statusPill(t) {
   return t.rejected ? '<span class="pill late">Ditolak</span>' : isPaid(t) ? '<span class="pill ok">Lunas</span>' : '<span class="pill due">Belum lunas</span>';
 }
 // perkiraan nomor berikutnya (nomor final diambil dari database saat simpan): PO26110001 / PAY26110001
-function nextNo(type, date) { const p = noPrefix(type, date); return p + String(localMaxNo(p) + 1).padStart(4, "0"); }
+function nextNo(type, date) { const p = noPrefix(type, date); return p + String(localMaxNo(p) + 1).padStart(noDigits(p), "0"); }
 const batchOf = t => { if (!t) return ""; if (t.batch) return t.batch; if (t.refId) { const r = S.txns.find(x => x.id === t.refId); return r ? (r.batch || "") : ""; } return ""; };
 const batchList = () => [...new Set(S.txns.map(t => t.batch).filter(Boolean))].sort((a, b) => b.localeCompare(a, "id", { numeric: true }));
 // halaman untuk tabel detail: kembali ke halaman 1 bila filter berubah
@@ -311,8 +311,8 @@ function chart6(m) {
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Grafik pendapatan dan biaya enam bulan terakhir">${g}</svg>`;
 }
 function txTable(rows) {
-  return `<div class="tw"><table><thead><tr><th>Tanggal</th><th>Branch</th><th>Batch</th><th>No.</th><th>Jenis</th><th>Supplier / Keterangan</th><th class="n">Jumlah (Rp)</th><th>Status</th></tr></thead><tbody>${rows.map(x => `
-    <tr class="click" data-txn="${x.id}"><td>${fmtDate(x.date)}</td><td>${esc(x.branch || "—")}</td><td>${esc(bFull(batchOf(x)) || "—")}</td><td>${esc(x.no)}</td><td><span class="pill type">${esc(kindOf(x) === "bulk" && x.type === "bill" ? x.orderType || "Bulk" : TYPES[x.type]?.label || x.type)}</span></td>
+  return `<div class="tw"><table><thead><tr><th>Tanggal</th><th>Branch</th><th>Batch</th><th>No. / No PO</th><th>No GR</th><th>Jenis</th><th>Supplier / Keterangan</th><th class="n">Jumlah (Rp)</th><th>Status</th></tr></thead><tbody>${rows.map(x => `
+    <tr class="click" data-txn="${x.id}"><td>${fmtDate(x.date)}</td><td>${esc(x.branch || "—")}</td><td>${esc(bFull(batchOf(x)) || "—")}</td><td style="white-space:nowrap">${(() => { const r = x.type === "billpay" ? payRef(x) : null; return x.whGr ? esc(x.whPo) : r && r.gr !== "—" ? esc(x.no) + `<div class="hint">PO ${esc(r.po)}</div>` : esc(x.no); })()}</td><td style="white-space:nowrap">${esc(x.whGr || (x.type === "billpay" ? payRef(x).gr : "") || "—")}</td><td><span class="pill type">${esc(kindOf(x) === "bulk" && x.type === "bill" ? x.orderType || "Bulk" : TYPES[x.type]?.label || x.type)}</span></td>
     <td>${esc(contactName(x.contactId) || x.contactName || "")}<div class="muted">${esc(x.memo || "")}</div></td><td class="n">${fmt(x.total)}</td>
     <td>${x.type === "invoice" || x.type === "bill" ? statusPill(x) : ""}</td></tr>`).join("")}</tbody></table></div>`;
 }
@@ -633,7 +633,7 @@ async function saveRecap(btn) {
 
 /* ---------- Detail Pembelian ---------- */
 function dtState() {
-  if (!S.dt) S.dt = { batch: "", cc: "", q: "", view: "item", pt: "", st: "", ot: "" };
+  if (!S.dt) S.dt = { batch: "", cc: "", q: "", view: "po", pt: "", st: "", ot: "" };
   return S.dt;
 }
 function vDetail() {
@@ -646,10 +646,10 @@ function vDetail() {
       <span class="row" style="gap:6px"><label for="dtSt" class="muted">Status</label><select id="dtSt">${statusOpts(d.st)}</select></span>
       ${isBulk() ? `<span class="row" style="gap:6px"><label for="dtOt" class="muted">Tipe order</label><select id="dtOt">${opt("", "All", d.ot)}${ORDER_TYPES.map(k => opt(k, k, d.ot)).join("")}</select></span>` : ""}
       <span class="row" style="gap:6px"><label for="dtCC" class="muted">Cost center</label><select id="dtCC">${opt("", "Semua", d.cc)}${ccList().map(c => opt(c.key, c.label, d.cc)).join("")}</select></span>
-      <span class="row" style="gap:6px;flex:1"><label for="dtQ" class="muted">Cari</label><input type="search" id="dtQ" value="${esc(d.q)}" placeholder="Item, kategori, supplier, No. PO" style="flex:1;min-width:180px"></span>
+      <span class="row" style="gap:6px;flex:1"><label for="dtQ" class="muted">Cari</label><input type="search" id="dtQ" value="${esc(d.q)}" placeholder="Item, kategori, supplier, No PO, No GR" style="flex:1;min-width:180px"></span>
     </div></section>
   <section class="panel"><header><h2 id="dtTitle">Detail item</h2>
-      <div class="tabs" style="border:0"><button data-dtview="item" class="${d.view === "item" ? "on" : ""}">Per baris item</button><button data-dtview="rekap" class="${d.view === "rekap" ? "on" : ""}">Rekap per item</button></div>
+      <div class="tabs" style="border:0"><button data-dtview="po" class="${d.view === "po" ? "on" : ""}">Per No PO</button><button data-dtview="item" class="${d.view === "item" ? "on" : ""}">Per baris item</button><button data-dtview="rekap" class="${d.view === "rekap" ? "on" : ""}">Rekap per item</button></div>
       <button class="btn" id="dtCopy">Salin ke Excel</button></header>
     <div id="dtTbl"></div></section>`;
 }
@@ -660,7 +660,7 @@ function detailRows() {
     (b.items || []).forEach(i => {
       if (d.cc && (i.cat || "") !== d.cc) return;
       const r = { b, i, who: who_(b) };
-      if (q && ![b.no, b.batch, r.who, i.kategori, i.desc, i.sku, i.uom].join(" ").toLowerCase().includes(q)) return;
+      if (q && ![b.no, b.whPo, b.whGr, b.batch, r.who, i.kategori, i.desc, i.sku, i.uom].join(" ").toLowerCase().includes(q)) return;
       rows.push(r);
     });
   });
@@ -671,6 +671,16 @@ function renderDetailTable() {
   const total = rows.reduce((s, r) => s + num(r.i.amount), 0); const pos = new Set(rows.map(r => r.b.id)).size;
   $("#dtTitle").textContent = `${rows.length} item · ${pos} PO · ${rp(total)}` + (d.batch ? " · batch " + d.batch : "") + (S.branch ? " · " + S.branch : "");
   if (!rows.length) { el.innerHTML = '<div class="empty">Tidak ada item pembelian untuk filter ini.</div>'; return; }
+  if (d.view === "po") {
+    const m = new Map();
+    rows.forEach(r => { const k = poKey(r.b); const a = m.get(k) || { key: k, po: r.b.whPo || r.b.no, date: r.b.date, branch: r.b.branch || "—", batch: r.b.batch, who: r.who, bills: new Map(), items: 0, amt: 0 };
+      if ((r.b.date || "") < (a.date || "")) a.date = r.b.date; a.bills.set(r.b.id, r.b); a.items++; a.amt += num(r.i.amount); m.set(k, a); });
+    const list0 = [...m.values()].sort((a, z) => (z.date || "").localeCompare(a.date || "") || z.po.localeCompare(a.po)), pr = pgRows("dtp_" + S.kind, JSON.stringify([d, S.branch, S.byear.dtBatch]), list0);
+    const stOf = a => { const bs = [...a.bills.values()]; return bs.every(isPaid) ? '<span class="pill ok">Lunas</span>' : bs.some(b => b.rejected) && bs.every(b => b.rejected || isPaid(b)) ? '<span class="pill late">Ditolak</span>' : bs.some(b => isPaid(b) || paidFor(b.id) > 0) ? '<span class="pill type">Sebagian</span>' : '<span class="pill due">Belum dibayar</span>'; };
+    el.innerHTML = `<div class="tw"><table><thead><tr><th>Tanggal</th><th>No PO</th><th>No GR</th><th>Branch</th><th>Batch</th><th>Supplier</th><th class="n">Item</th><th class="n">Jumlah (Rp)</th><th>Status bayar</th><th></th></tr></thead><tbody>${pr.rows.map(a => { const grs = [...a.bills.values()].map(b => b.whGr).filter(Boolean);
+      return `<tr class="click" data-dtpo="${esc(a.key)}"><td style="white-space:nowrap">${fmtDate(a.date)}</td><td style="white-space:nowrap"><b>${esc(a.po)}</b></td><td>${grs.length ? grs.map(g => `<div style="white-space:nowrap">${esc(g)}</div>`).join("") : '<span class="muted">—</span>'}</td><td>${esc(a.branch)}</td><td>${esc(bFull(a.batch) || "—")}</td><td>${esc(a.who)}</td><td class="n">${a.items}</td><td class="n">${fmt(a.amt)}</td><td>${stOf(a)}</td><td><span class="btn sm">Lihat item</span></td></tr>`; }).join("")}<tr class="tot"><td colspan="6">Total ${list0.length} PO</td><td class="n">${rows.length}</td><td class="n">${fmt(total)}</td><td colspan="2"></td></tr></tbody></table></div>${pr.pager}`;
+    return;
+  }
   if (d.view === "rekap") {
     const m = new Map();
     rows.forEach(r => { const k = (r.i.desc || "") + "|" + (r.i.uom || ""); const a = m.get(k) || { name: r.i.desc, kat: r.i.kategori || "", uom: r.i.uom || "", cc: r.i.cat || "", qty: 0, amt: 0, pos: new Set(), sup: new Set(), br: new Set() }; a.qty += num(r.i.qty); a.amt += num(r.i.amount); a.pos.add(r.b.no); a.sup.add(r.who); a.br.add(r.b.branch || "—"); m.set(k, a); });
@@ -679,8 +689,33 @@ function renderDetailTable() {
     return;
   }
   const pr = pgRows("dti_" + S.kind, JSON.stringify([d, S.branch, S.byear.dtBatch]), rows);
-  el.innerHTML = `<div class="tw"><table><thead><tr><th>Tanggal</th><th>Branch</th><th>Batch</th><th>No. PO</th><th>Status bayar</th><th>Jenis pembayaran</th>${isBulk() ? "<th>Tipe order</th>" : ""}<th>Supplier</th><th>Kategori</th><th>Item Name</th><th class="n">Qty</th><th>UOM</th><th class="n">Harga (Rp)</th><th class="n">Jumlah (Rp)</th><th>Cost center</th></tr></thead><tbody>${pr.rows.map(r => `<tr class="click" data-txn="${r.b.id}"><td style="white-space:nowrap">${fmtDate(r.b.date)}</td><td>${esc(r.b.branch || "—")}</td><td>${esc(bFull(r.b.batch) || "—")}</td><td style="white-space:nowrap">${esc(r.b.no)}</td><td>${statusPill(r.b)}</td><td>${esc(r.b.payType || "Full Payment")}</td>${isBulk() ? `<td>${esc(r.b.orderType || "Bahan Baku")}</td>` : ""}<td>${esc(r.who)}</td><td>${esc(r.i.kategori || "—")}</td><td><b>${esc(r.i.desc)}</b>${r.i.sku ? `<div class="hint">${esc(r.i.sku)}</div>` : ""}</td><td class="n">${fmtQty(r.i.qty)}${buyHint(r.i)}</td><td>${esc(r.i.uom || "")}</td><td class="n">${fmt(r.i.price)}</td><td class="n">${fmt(r.i.amount)}</td><td>${esc(r.i.cat || "")}</td></tr>`).join("")}<tr class="tot"><td colspan="${isBulk() ? 13 : 12}">Total ${rows.length} item dari ${pos} PO</td><td class="n">${fmt(total)}</td><td></td></tr></tbody></table></div>${pr.pager}`;
+  el.innerHTML = `<div class="tw"><table><thead><tr><th>Tanggal</th><th>Branch</th><th>Batch</th><th>No PO</th><th>No GR</th><th>Status bayar</th><th>Jenis pembayaran</th>${isBulk() ? "<th>Tipe order</th>" : ""}<th>Supplier</th><th>Kategori</th><th>Item Name</th><th class="n">Qty</th><th>UOM</th><th class="n">Harga (Rp)</th><th class="n">Jumlah (Rp)</th><th>Cost center</th></tr></thead><tbody>${pr.rows.map(r => `<tr class="click" data-txn="${r.b.id}"><td style="white-space:nowrap">${fmtDate(r.b.date)}</td><td>${esc(r.b.branch || "—")}</td><td>${esc(bFull(r.b.batch) || "—")}</td><td style="white-space:nowrap">${esc(r.b.whPo || r.b.no)}</td><td style="white-space:nowrap">${esc(r.b.whGr || "—")}</td><td>${statusPill(r.b)}</td><td>${esc(r.b.payType || "Full Payment")}</td>${isBulk() ? `<td>${esc(r.b.orderType || "Bahan Baku")}</td>` : ""}<td>${esc(r.who)}</td><td>${esc(r.i.kategori || "—")}</td><td><b>${esc(r.i.desc)}</b>${r.i.sku ? `<div class="hint">${esc(r.i.sku)}</div>` : ""}</td><td class="n">${fmtQty(r.i.qty)}${buyHint(r.i)}</td><td>${esc(r.i.uom || "")}</td><td class="n">${fmt(r.i.price)}</td><td class="n">${fmt(r.i.amount)}</td><td>${esc(r.i.cat || "")}</td></tr>`).join("")}<tr class="tot"><td colspan="${isBulk() ? 14 : 13}">Total ${rows.length} item dari ${pos} PO</td><td class="n">${fmt(total)}</td><td></td></tr></tbody></table></div>${pr.pager}`;
 }
+const poKey = b => b.whPo ? "wh:" + b.whPo : "id:" + b.id;
+// Purchase Detail › Per No PO: klik = semua item PO beserta No GR & fotonya
+async function openPoDetail(key) {
+  const bills = TX().filter(b => b.type === "bill" && poKey(b) === key).sort((a, z) => (a.whGr || a.no).localeCompare(z.whGr || z.no));
+  if (!bills.length) return;
+  const b0 = bills[0], po = b0.whPo || b0.no, grs = bills.map(b => b.whGr).filter(Boolean);
+  const draw = PH => {
+    const total = bills.reduce((s, b) => s + num(b.total), 0);
+    let h = `<div class="dl"><div><span>No PO</span><b>${esc(po)}</b></div><div><span>No GR</span>${grs.length ? esc(grs.join(", ")) : "—"}</div><div><span>Branch</span>${esc(b0.branch || "—")}</div><div><span>Batch</span>${esc(bFull(b0.batch) || "—")}</div><div><span>Supplier</span>${esc(who_(b0))}</div><div><span>Order</span>${kindOf(b0) === "bulk" ? "Bulk · " + esc(b0.orderType || "Bahan Baku") : "Regular"}</div><div><span>Total</span><b>${rp(total)}</b></div></div>`;
+    h += `<div class="tw"><table><thead><tr><th>No GR</th><th>Tgl kedatangan</th><th>Item Name</th><th class="n">Qty</th><th>UOM</th><th class="n">Harga (Rp)</th><th class="n">Jumlah (Rp)</th><th>Foto</th><th>Status bayar</th></tr></thead><tbody>`;
+    bills.forEach(b => { const p = (PH && PH[b.whGr]) || {}, its = b.items || [];
+      its.forEach((i, ix) => { const imgs = (p.items || {})[String(i.desc || "").trim().toLowerCase()] || [];
+        h += `<tr${ix === 0 ? ' class="grp-first"' : ""}>${ix === 0 ? `<td rowspan="${its.length}" style="white-space:nowrap;vertical-align:top"><b>${esc(b.whGr || b.no)}</b>${p.invoice ? `<div><a href="${esc(p.invoice)}" target="_blank" rel="noopener" class="ph-link">🧾 Invoice</a></div>` : ""}</td><td rowspan="${its.length}" style="white-space:nowrap;vertical-align:top">${b.arrival ? fmtDate(b.arrival) : "—"}</td>` : ""}
+          <td><b>${esc(i.desc)}</b>${i.kategori ? `<div class="hint">${esc(i.kategori)}</div>` : ""}</td><td class="n">${fmtQty(i.qty)}</td><td>${esc(i.uom || "")}</td><td class="n">${fmt(i.price)}</td><td class="n">${fmt(i.amount)}</td>
+          <td>${PH ? grPhotoLinks("", imgs) : '<span class="muted">memuat…</span>'}</td>${ix === 0 ? `<td rowspan="${its.length}" style="vertical-align:top">${statusPill(b)}<div><button class="btn sm" data-txn="${b.id}" style="margin-top:4px">Detail</button></div></td>` : ""}</tr>`; }); });
+    h += `<tr class="tot"><td colspan="6">Total ${bills.reduce((s, b) => s + (b.items || []).length, 0)} item dari ${bills.length} GR</td><td class="n">${fmt(total)}</td><td colspan="2"></td></tr></tbody></table></div>`;
+    if (b0.whPo) h += `<div class="formfoot"><span class="sum"></span><button class="btn" data-whpo="${esc(b0.whPo)}">Buka PO Warehouse</button></div>`;
+    return h;
+  };
+  F = null; openModal("Purchase · PO " + po, draw(null));
+  let PH = {};
+  try { if (grs.length && S.db.grPhotos) PH = await S.db.grPhotos(grs); } catch { }
+  if (!$("#modal").hidden && $("#mTitle").textContent === "Purchase · PO " + po) $("#mBody").innerHTML = draw(PH || {});
+}
+document.addEventListener("click", e => { const el = e.target.closest && e.target.closest("[data-dtpo]"); if (!el || e.target.closest("[data-txn]")) return; openPoDetail(el.dataset.dtpo); });
 // Regular Order › Dashboard: tab Ringkasan + Cost Recap
 function vDashTabs(recapTab) {
   const showD = isAdmin() || (S.roles[S.me.role]?.perms?.dashboard || "none") !== "none", showR = canView("recap");
@@ -788,7 +823,7 @@ function vDashboard() {
   </section>
   ${dashCharts(bills, byBranch, byBatch, tot, scope, share, fBatch)}
   <section class="panel"><header><h2>Belum dibayar</h2><span class="hint">Urut tanggal PO terlama</span></header>
-    ${pendingAll.length ? `<div class="tw"><table><thead><tr><th>Tanggal PO</th><th>Status</th><th>Branch</th><th>Batch</th><th>No. PO</th><th>Supplier</th><th>Jenis pembayaran</th><th>${isBulk() ? "Tipe order" : "Cost center"}</th><th class="n">Total PO (Rp)</th>${isBulk() ? '<th class="n">Dibayar (Rp)</th>' : ""}<th class="n">Sisa${fCC ? " porsi " + esc(fCC) : ""} (Rp)</th><th></th></tr></thead><tbody>${pendPg.rows.map(x => `<tr class="click" data-txn="${x.id}"><td>${fmtDate(x.date)}</td><td>${statusPill(x)}</td><td>${esc(x.branch || "—")}</td><td>${esc(bFull(x.batch) || "—")}</td><td style="white-space:nowrap">${esc(x.no)}</td><td>${esc(who_(x))}</td><td>${esc(x.payType || "Full Payment")}</td><td>${esc(isBulk() ? x.orderType || "Bahan Baku" : [...new Set((x.items || []).map(i => i.cat).filter(Boolean))].join(", ") || "—")}</td><td class="n">${fmt(x.total)}</td>${isBulk() ? `<td class="n">${paidFor(x.id) ? fmt(paidFor(x.id)) : "—"}</td>` : ""}<td class="n"><b>${fmt(pend(x))}</b>${fCC && share(x) < 1 ? `<div class="muted" style="font-size:12px">sisa PO ${fmt(outstanding(x))}</div>` : ""}</td><td>${canPayPO(x) ? `<button class="btn sm pri" data-pay="${x.id}">${x.whGr && kindOf(x) === "single" ? "Approve" : "Bayar"}</button>` : ""}</td></tr>`).join("")}<tr class="tot"><td colspan="${isBulk() ? 10 : 9}">Total belum dibayar (${pendingAll.length} PO)</td><td class="n">${fmt(pendTotal)}</td><td></td></tr></tbody></table></div>${pendPg.pager}` : '<div class="empty">Tidak ada pending pembayaran untuk filter ini.</div>'}
+    ${pendingAll.length ? `<div class="tw"><table><thead><tr><th>Tanggal PO</th><th>Status</th><th>Branch</th><th>Batch</th><th>No. PO</th><th>Supplier</th><th>Jenis pembayaran</th><th>${isBulk() ? "Tipe order" : "Cost center"}</th><th class="n">Total PO (Rp)</th>${isBulk() ? '<th class="n">Dibayar (Rp)</th>' : ""}<th class="n">Sisa${fCC ? " porsi " + esc(fCC) : ""} (Rp)</th><th></th></tr></thead><tbody>${pendPg.rows.map(x => `<tr class="click" data-txn="${x.id}"><td>${fmtDate(x.date)}</td><td>${statusPill(x)}</td><td>${esc(x.branch || "—")}</td><td>${esc(bFull(x.batch) || "—")}</td><td style="white-space:nowrap">${esc(x.no)}</td><td>${esc(who_(x))}</td><td>${esc(x.payType || "Full Payment")}</td><td>${esc(isBulk() ? x.orderType || "Bahan Baku" : [...new Set((x.items || []).map(i => i.cat).filter(Boolean))].join(", ") || "—")}</td><td class="n">${fmt(x.total)}</td>${isBulk() ? `<td class="n">${paidFor(x.id) ? fmt(paidFor(x.id)) : "—"}</td>` : ""}<td class="n"><b>${fmt(pend(x))}</b>${fCC && share(x) < 1 ? `<div class="muted" style="font-size:12px">sisa PO ${fmt(outstanding(x))}</div>` : ""}</td><td>${canPayPO(x) ? `<button class="btn sm pri" data-pay="${x.id}">${x.whGr ? "Buka di Payment" : "Bayar"}</button>` : ""}</td></tr>`).join("")}<tr class="tot"><td colspan="${isBulk() ? 10 : 9}">Total belum dibayar (${pendingAll.length} PO)</td><td class="n">${fmt(pendTotal)}</td><td></td></tr></tbody></table></div>${pendPg.pager}` : '<div class="empty">Tidak ada pending pembayaran untuk filter ini.</div>'}
   </section>
   <section class="panel"><header><h2>Per branch</h2></header>${sumTable(byBranch, "Branch", false, true)}</section>
   <section class="panel"><header><h2>Per batch</h2></header>${sumTable(byBatch, "Batch", true, true)}</section>
@@ -840,7 +875,7 @@ function vHome() {
   <section class="panel"><header><h2>Per branch</h2></header>
     ${brRows.length ? `<div class="tw"><table><thead><tr><th>Branch</th><th class="n">Regular (Rp)</th><th class="n">Bulk (Rp)</th><th class="n">Total (Rp)</th><th class="n">Dibayar (Rp)</th><th class="n">Sisa (Rp)</th><th>Progres bayar</th></tr></thead><tbody>${brRows.map(([k, a]) => `<tr><td><b>${esc(k)}</b></td><td class="n">${fmt(a.reg)}</td><td class="n">${fmt(a.bulk)}</td><td class="n">${fmt(a.reg + a.bulk)}</td><td class="n">${fmt(a.bayar)}</td><td class="n">${round(a.sisa) ? fmt(a.sisa) : "—"}</td><td style="min-width:140px">${bar(a.bayar, a.reg + a.bulk)}</td></tr>`).join("")}</tbody></table></div>` : '<div class="empty">Belum ada pembelian untuk filter ini.</div>'}</section>
   <section class="panel"><header><h2>Belum dibayar</h2><span class="hint">Regular dan Bulk, urut tanggal PO terlama</span></header>
-    ${pendAll.length ? `<div class="tw"><table><thead><tr><th>Tanggal PO</th><th>Order</th><th>Branch</th><th>Batch</th><th>No. PO</th><th>Supplier</th><th>Jenis pembayaran</th><th class="n">Total PO (Rp)</th><th class="n">Dibayar (Rp)</th><th class="n">Sisa (Rp)</th><th></th></tr></thead><tbody>${pendPg.rows.map(x => `<tr class="click" data-txn="${x.id}"><td>${fmtDate(x.date)}</td><td>${kindOf(x) === "bulk" ? "Bulk · " + esc(x.orderType || "Bahan Baku") : "Regular"}</td><td>${esc(x.branch || "—")}</td><td>${esc(bFull(x.batch) || "—")}</td><td style="white-space:nowrap">${esc(x.no)}</td><td>${esc(who_(x))}</td><td>${esc(x.payType || "Full Payment")}</td><td class="n">${fmt(x.total)}</td><td class="n">${paidTo(x) ? fmt(paidTo(x)) : "—"}</td><td class="n"><b>${fmt(outstanding(x))}</b></td><td>${canPayPO(x) ? `<button class="btn sm pri" data-pay="${x.id}">${x.whGr && kindOf(x) === "single" ? "Approve" : "Bayar"}</button>` : ""}</td></tr>`).join("")}<tr class="tot"><td colspan="9">Total belum dibayar (${pendAll.length} PO)</td><td class="n">${fmt(pendTot)}</td><td></td></tr></tbody></table></div>${pendPg.pager}` : '<div class="empty">Tidak ada PO yang belum dibayar.</div>'}</section>`;
+    ${pendAll.length ? `<div class="tw"><table><thead><tr><th>Tanggal PO</th><th>Order</th><th>Branch</th><th>Batch</th><th>No. PO</th><th>Supplier</th><th>Jenis pembayaran</th><th class="n">Total PO (Rp)</th><th class="n">Dibayar (Rp)</th><th class="n">Sisa (Rp)</th><th></th></tr></thead><tbody>${pendPg.rows.map(x => `<tr class="click" data-txn="${x.id}"><td>${fmtDate(x.date)}</td><td>${kindOf(x) === "bulk" ? "Bulk · " + esc(x.orderType || "Bahan Baku") : "Regular"}</td><td>${esc(x.branch || "—")}</td><td>${esc(bFull(x.batch) || "—")}</td><td style="white-space:nowrap">${esc(x.no)}</td><td>${esc(who_(x))}</td><td>${esc(x.payType || "Full Payment")}</td><td class="n">${fmt(x.total)}</td><td class="n">${paidTo(x) ? fmt(paidTo(x)) : "—"}</td><td class="n"><b>${fmt(outstanding(x))}</b></td><td>${canPayPO(x) ? `<button class="btn sm pri" data-pay="${x.id}">${x.whGr ? "Buka di Payment" : "Bayar"}</button>` : ""}</td></tr>`).join("")}<tr class="tot"><td colspan="9">Total belum dibayar (${pendAll.length} PO)</td><td class="n">${fmt(pendTot)}</td><td></td></tr></tbody></table></div>${pendPg.pager}` : '<div class="empty">Tidak ada PO yang belum dibayar.</div>'}</section>`;
 }
 /* ---------- charts ---------- */
 const ICONS = {"buy": "<path d=\"M3 4h2l2.5 11h10L20 7H7\"/><circle cx=\"9\" cy=\"19\" r=\"1.5\"/><circle cx=\"17\" cy=\"19\" r=\"1.5\"/>", "ok": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M8 12l3 3 5-6\"/>", "wait": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 7v5l3 2\"/>", "late": "<path d=\"M12 3l9 16H3z\"/><path d=\"M12 10v4M12 17v.5\"/>", "box": "<path d=\"M3 7l9-4 9 4-9 4z\"/><path d=\"M3 7v10l9 4 9-4V7M12 11v10\"/>", "pct": "<path d=\"M19 5L5 19\"/><circle cx=\"7\" cy=\"7\" r=\"2.5\"/><circle cx=\"17\" cy=\"17\" r=\"2.5\"/>", "layers": "<path d=\"M12 3l9 5-9 5-9-5z\"/><path d=\"M3 13l9 5 9-5\"/>", "coin": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .8-3 2s1.3 1.7 3 2 3 .8 3 2-1.3 2-3 2c-1.4 0-2.5-.5-3-1.5M12 6v12\"/>"};
@@ -1004,17 +1039,80 @@ function vPembayaran() {
   const rowCells = x => { if (bulk) { const pd = paidFor(x.id); return `<td class="n">${fmt(x.total)}</td><td class="n">${pd ? fmt(pd) : "—"}</td><td class="n">${outstanding(x) ? `<b>${fmt(outstanding(x))}</b>` : "—"}</td>`; }
     const p = payOf(x), paid = p ? num(p.total) : 0, diff = p ? paid - num(x.total) : 0;
     return `<td class="n">${fmt(x.total)}</td><td class="n">${p ? fmt(paid) : "—"}</td><td class="n">${diff ? (diff > 0 ? "+" : "") + fmt(diff) : "—"}</td>`; };
-  return whPanel("payment") + `
+  const tab = S.payTab || "proses";
+  const tabs = `<section class="panel"><div class="tabs"><button data-paytab="proses" class="${tab === "proses" ? "on" : ""}">Proses pembayaran</button><button data-paytab="sup" class="${tab === "sup" ? "on" : ""}">Summary per supplier</button></div></section>`;
+  if (tab === "sup") return tabs + vPaySupplier();
+  return tabs + whPanel("payment") + `
   <section class="panel"><header><h2>Riwayat pembayaran ${monthLabel(period())}</h2></header>
-    ${paidRows.length ? `<div class="tw"><table><thead><tr><th>Tanggal</th><th>Branch</th><th>No.</th><th>Jenis</th><th>Untuk</th><th>Supplier</th><th class="n">Jumlah (Rp)</th></tr></thead><tbody>${paidPg.rows.map(x => `<tr class="click" data-txn="${x.id}"><td>${fmtDate(x.date)}</td><td>${esc(x.branch || "—")}</td><td>${esc(x.no)}</td><td><span class="pill type">${esc(x.payType || "Full Payment")}</span></td><td>${esc(x.refNo || x.no)}</td><td>${esc(who_(x))}</td><td class="n">${fmt(x.total)}</td></tr>`).join("")}</tbody></table></div>${paidPg.pager}` : '<div class="empty">Belum ada pembayaran di periode ini.</div>'}
+    ${paidRows.length ? `<div class="tw"><table><thead><tr><th>Tanggal bayar</th><th>Kode bayar</th><th>Branch</th><th>No PO</th><th>No GR</th><th>Supplier</th><th>Jenis</th><th class="n">Jumlah (Rp)</th></tr></thead><tbody>${paidPg.rows.map(x => { const r = payRef(x); return `<tr class="click" data-txn="${x.id}"><td style="white-space:nowrap">${fmtDate(x.date)}</td><td style="white-space:nowrap"><b>${esc(x.no)}</b></td><td>${esc(x.branch || "—")}</td><td style="white-space:nowrap">${esc(r.po)}</td><td style="white-space:nowrap">${esc(r.gr)}</td><td>${esc(who_(x))}</td><td><span class="pill type">${esc(x.payType || "Full Payment")}</span></td><td class="n">${fmt(x.total)}</td></tr>`; }).join("")}</tbody></table></div>${paidPg.pager}` : '<div class="empty">Belum ada pembayaran di periode ini.</div>'}
   </section>`;
 }
+// No PO / No GR dari pembayaran (atau purchase yang dibayar langsung)
+function payRef(x) { const b = x.type === "bill" ? x : S.txns.find(t => t.id === x.refId) || {};
+  return { po: b.whPo || (b.whGr ? "" : b.no) || x.refNo || "—", gr: b.whGr || "—", bill: b }; }
+// Payment › Summary per supplier: untuk Head Finance cek pembayaran berdasarkan tanggal bayar
+function payStatePs() { const [f, t] = monthRange(period()); return S.ps || (S.ps = { from: f, to: t, ord: "", q: "", open: {} }); }
+function paySupData() {
+  const ps = payStatePs(), q = (ps.q || "").toLowerCase();
+  const rows = S.txns.filter(x => (x.type === "billpay" || (x.type === "bill" && x.paidDirect)) && (!S.branch || x.branch === S.branch) && myBranches().includes(x.branch)
+    && (!ps.from || x.date >= ps.from) && (!ps.to || x.date <= ps.to) && (!ps.ord || kindOf(x) === ps.ord))
+    .map(x => { const r = payRef(x); return { x, sup: who_(x) || who_(r.bill) || "(tanpa supplier)", po: r.po, gr: r.gr }; })
+    .filter(r => !q || [r.sup, r.po, r.gr, r.x.no, r.x.branch].join(" ").toLowerCase().includes(q));
+  const m = new Map();
+  rows.forEach(r => { const a = m.get(r.sup) || { sup: r.sup, total: 0, n: 0, dates: new Map() }; a.total += num(r.x.total); a.n++;
+    const d = a.dates.get(r.x.date) || { date: r.x.date, total: 0, list: [] }; d.total += num(r.x.total); d.list.push(r); a.dates.set(r.x.date, d); m.set(r.sup, a); });
+  return { rows, sups: [...m.values()].sort((a, b) => b.total - a.total) };
+}
+function vPaySupplier() {
+  const ps = payStatePs(), { rows, sups } = paySupData(), total = rows.reduce((s, r) => s + num(r.x.total), 0), kpi = kpiCard;
+  const days = new Set(rows.map(r => r.x.date)).size;
+  const body = sups.map((a, i) => { const open = !!ps.open[a.sup];
+    let h = `<tr class="sec click" data-psup="${esc(a.sup)}"><td><span class="caret">${open ? "▾" : "▸"}</span> <b>${esc(a.sup)}</b></td><td>${a.dates.size} tanggal</td><td class="n">${a.n}</td><td class="n"><b>${fmt(a.total)}</b></td><td class="n">${total ? (a.total / total * 100).toFixed(1) + "%" : "—"}</td></tr>`;
+    if (open) [...a.dates.values()].sort((p, q) => q.date.localeCompare(p.date)).forEach(d => {
+      h += `<tr><td style="padding-left:30px">${fmtDate(d.date)}</td><td colspan="2"><div class="ps-list">${d.list.map(r => `<span class="click ps-pay" data-txn="${r.x.id}" title="${esc(r.x.branch || "")}"><b>${esc(r.x.no)}</b> · PO ${esc(r.po)} · GR ${esc(r.gr)} · ${fmt(r.x.total)}</span>`).join("")}</div></td><td class="n">${fmt(d.total)}</td><td></td></tr>`; });
+    return h; }).join("");
+  return `<section class="panel"><div class="body row" style="gap:14px">
+      <span class="row" style="gap:6px"><label for="psFrom" class="muted">Tanggal bayar</label><input type="date" id="psFrom" value="${esc(ps.from)}"><span class="muted">s/d</span><input type="date" id="psTo" value="${esc(ps.to)}"></span>
+      <span class="row" style="gap:6px"><label for="psOrd" class="muted">Order</label><select id="psOrd"><option value="">Regular + Bulk</option><option value="single" ${ps.ord === "single" ? "selected" : ""}>Regular</option><option value="bulk" ${ps.ord === "bulk" ? "selected" : ""}>Bulk</option></select></span>
+      <span class="row" style="gap:6px;flex:1"><label for="psQ" class="muted">Cari</label><input type="search" id="psQ" value="${esc(ps.q)}" placeholder="Supplier, No PO, No GR, kode bayar" style="flex:1;min-width:180px"></span>
+    </div></section>
+  <section class="kpis" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+    ${kpi("", "Total dibayar", rp(total), (ps.from ? fmtDate(ps.from) : "awal") + " – " + (ps.to ? fmtDate(ps.to) : "sekarang"), "coin")}
+    ${kpi("", "Supplier", String(sups.length), rows.length + " pembayaran", "buy")}
+    ${kpi("", "Hari pembayaran", String(days), days ? "rata-rata " + rp(total / days) + " / hari" : "—", "ok")}
+  </section>
+  <section class="panel"><header><h2>Pembayaran per supplier</h2><span class="hint">Klik supplier untuk lihat rincian per tanggal bayar; klik kode bayar untuk detail.</span>
+      <button class="btn" id="psAll">${sups.length && sups.every(a => ps.open[a.sup]) ? "Tutup semua" : "Buka semua"}</button><button class="btn" id="psXlsx">Unduh Excel</button></header>
+    ${sups.length ? `<div class="tw"><table><thead><tr><th>Supplier / Tanggal bayar</th><th>Rincian</th><th class="n">Pembayaran</th><th class="n">Jumlah (Rp)</th><th class="n">Porsi</th></tr></thead><tbody>${body}<tr class="tot"><td colspan="2">Total ${sups.length} supplier</td><td class="n">${rows.length}</td><td class="n">${fmt(total)}</td><td></td></tr></tbody></table></div>` : '<div class="empty">Belum ada pembayaran di rentang tanggal ini.</div>'}
+  </section>`;
+}
+function downloadPaySup() {
+  const ps = payStatePs(), { rows, sups } = paySupData();
+  if (!rows.length) return toast("Tidak ada data untuk diunduh.");
+  const rekap = { name: "Rekap supplier", cols: [["Supplier", "", 34], ["Jumlah tanggal bayar", "num", 18], ["Pembayaran", "num", 12], ["Total dibayar", "money", 18]], rows: sups.map(a => [a.sup, a.dates.size, a.n, a.total]) };
+  const perTgl = { name: "Per tanggal bayar", cols: [["Supplier", "", 34], ["Tanggal bayar", "date", 14], ["Pembayaran", "num", 12], ["Jumlah", "money", 18]], rows: sups.flatMap(a => [...a.dates.values()].sort((p, q) => p.date.localeCompare(q.date)).map(d => [a.sup, d.date, d.list.length, d.total])) };
+  const rinci = { name: "Rincian", cols: [["Tanggal bayar", "date", 14], ["Kode bayar", "", 14], ["Supplier", "", 34], ["Branch", "", 16], ["Order", "", 10], ["No PO", "", 20], ["No GR", "", 20], ["Jenis", "", 14], ["Jumlah", "money", 16]],
+    rows: rows.slice().sort((a, b) => a.x.date.localeCompare(b.x.date) || a.sup.localeCompare(b.sup)).map(r => [r.x.date, r.x.no, r.sup, r.x.branch || "", kindOf(r.x) === "bulk" ? "Bulk" : "Regular", r.po, r.gr, r.x.payType || "Full Payment", num(r.x.total)]) };
+  saveXlsx("Summary_pembayaran_supplier_" + (ps.from || "awal") + "_sd_" + (ps.to || "sekarang") + ".xlsx", buildXlsxBook([rekap, perTgl, rinci]));
+}
+document.addEventListener("click", e => {
+  const el = e.target.closest && e.target.closest("[data-paytab],[data-psup],#psAll,#psXlsx"); if (!el) return;
+  if (el.dataset.paytab) { S.payTab = el.dataset.paytab; return render(); }
+  const ps = payStatePs();
+  if (el.dataset.psup !== undefined) { ps.open[el.dataset.psup] = !ps.open[el.dataset.psup]; return render(); }
+  if (el.id === "psAll") { const { sups } = paySupData(), all = sups.every(a => ps.open[a.sup]); ps.open = {}; if (!all) sups.forEach(a => { ps.open[a.sup] = true; }); return render(); }
+  if (el.id === "psXlsx") return downloadPaySup();
+});
+document.addEventListener("change", e => { const id = e.target.id; if (!["psFrom", "psTo", "psOrd"].includes(id)) return; const ps = payStatePs();
+  if (id === "psFrom") ps.from = e.target.value; if (id === "psTo") ps.to = e.target.value; if (id === "psOrd") ps.ord = e.target.value; render(); });
+document.addEventListener("input", e => { if (e.target.id !== "psQ") return; const ps = payStatePs(); ps.q = e.target.value; clearTimeout(ps.qT);
+  ps.qT = setTimeout(() => { const pos = e.target.selectionStart; render(); const n = $("#psQ"); if (n) { n.focus(); if (pos != null) n.setSelectionRange(pos, pos); } }, 400); });
 const chip = (l, v) => `<div class="chip"><span>${esc(l)}</span><b>${rp(v)}</b></div>`;
 function renderModuleTable(mod) {
   if (!$("#tbl")) return;
   const [f, t] = monthRange(period()); const q = S.q.toLowerCase();
   const rows = TX().filter(x => TYPES[x.type]?.module === mod && x.date >= f && x.date <= t)
-    .filter(x => !q || [x.no, x.memo, batchOf(x), contactName(x.contactId), x.contactName, ...(x.items || []).map(i => (i.kategori || "") + " " + (i.desc || ""))].join(" ").toLowerCase().includes(q)).sort(byDateDesc);
+    .filter(x => !q || [x.no, x.whPo, x.whGr, x.memo, batchOf(x), contactName(x.contactId), x.contactName, ...(x.items || []).map(i => (i.kategori || "") + " " + (i.desc || ""))].join(" ").toLowerCase().includes(q)).sort(byDateDesc);
   const pr = pgRows("mod_" + S.kind, [period(), q, S.branch].join("|"), rows);
   $("#tbl").innerHTML = rows.length ? txTable(pr.rows) + pr.pager : `<div class="empty">Belum ada transaksi di ${monthLabel(period())}${q ? " yang cocok dengan pencarian" : ""}.</div>`;
 }
@@ -1155,7 +1253,7 @@ function openForm(type, preset = {}) {
   if (type === "journal") F.lines = [{ acct: "", memo: "", debit: "", credit: "" }, { acct: "", memo: "", debit: "", credit: "" }];
   Object.assign(F, preset);
   if ((type === "custpay" || type === "billpay") && F.refId) { const r = S.txns.find(t => t.id === F.refId); if (r) { if (preset.amount === undefined) F.amount = outstanding(r); F.contactId = r.contactId || ""; if (r.branch) F.branch = r.branch; } }
-  if (type === "billpay") { F.date = today; F.no = nextNo(type, today); }
+  if (type === "billpay") { F.date = ""; F.no = nextNo(type, today); }
   F.autoNo = F.no;
   openModal((kind === "bulk" ? "Bulk Order · " : "") + TYPES[type].label, formHtml());
   updateTotals(); applyPayType();
@@ -1186,7 +1284,7 @@ function formHtml() {
   const t = F.type; const kasF = a => a.kas; let h = '<div class="fgrid">';
   const ro = 'readonly class="auto" tabindex="-1"';
   // Bayar tagihan: hanya nominal & keterangan yang bisa diubah
-  if (t === "billpay") h += fld("Tanggal payment", inp("date", "date", 'required title="Tanggal uang dibayarkan ke supplier"')) + fld("Branch", `<input id="f_branchShow" value="${esc(F.branch)}" ${ro}>`) + fld("No. bukti", `<input id="f_noShow" value="${esc(F.no)}" ${ro} title="Nomor final dibuat otomatis saat simpan">`);
+  if (t === "billpay") h += fld("Tanggal bayar *", inp("date", "date", 'required title="Tanggal uang dibayarkan ke supplier"')) + fld("Branch", `<input id="f_branchShow" value="${esc(F.branch)}" ${ro}>`) + fld("Kode bayar", `<input id="f_noShow" value="${esc(F.no)}" ${ro} title="Kode final (OUT + tahun bulan + urut) dibuat otomatis saat simpan">`);
   else h += fld('<span>Tanggal</span>', inp("date", "date", "required")) + fld("Branch", sel("branch", '<option value="">— pilih branch —</option>' + myBranches().map(b => `<option ${b === F.branch ? "selected" : ""}>${b}</option>`).join(""))) + fld(t === "bill" ? "No. PO" : "No. bukti", inp("no"));
   if (t === "invoice") h += fld("Pelanggan", sel("contactId", contactOpts(["Pelanggan"], F.contactId))) + fld("Jatuh tempo", inp("due", "date"));
   if (t === "bill") h += `<datalist id="vendorList">${[...new Set([...S.master.vendors, ...S.contacts.filter(c => c.kind !== "Pelanggan").map(c => c.name)])].sort((a, b) => a.localeCompare(b)).map(v => `<option value="${esc(v)}"></option>`).join("")}</datalist>` + fld("Supplier", inp("supplier", "text", 'list="vendorList" placeholder="Ketik atau pilih vendor" autocomplete="off"')) + fld("Batch", sel("batch", '<option value="">— pilih batch —</option>' + allowedBatches().map(b => `<option value="${esc(b)}" ${b === F.batch ? "selected" : ""}>${esc(bFull(b) + (batchRangeShort(b) ? " (" + batchRangeShort(b) + ")" : ""))}</option>`).join(""))) + fld("Jenis pembayaran", sel("payType", PAY_TYPES.map(p => `<option value="${p.key}" ${p.key === F.payType ? "selected" : ""}>${p.key}</option>`).join(""))) + (F.kind === "bulk" ? fld("Tipe order", sel("orderType", ORDER_TYPES.map(k => `<option ${k === F.orderType ? "selected" : ""}>${k}</option>`).join(""))) : "");
@@ -1287,7 +1385,7 @@ function updateTotals() {
 }
 function buildTxn() {
   const t = F.type; const L = []; const dr = (acct, v, memo = "") => { if (round(v)) L.push({ acct, debit: round(v), credit: 0, memo }); }; const cr = (acct, v, memo = "") => { if (round(v)) L.push({ acct, debit: 0, credit: round(v), memo }); };
-  if (!F.date) throw "Isi tanggal transaksi.";
+  if (!F.date) throw t === "billpay" ? "Isi tanggal bayar." : "Isi tanggal transaksi.";
   if (!myBranches().includes(F.branch)) throw "Pilih branch.";
   if (!F.no.trim()) throw t === "bill" ? "Isi No. PO." : "Isi nomor bukti.";
   if (S.txns.some(x => x.no === F.no.trim())) throw (t === "bill" ? "No. PO " : "Nomor bukti ") + F.no + " sudah dipakai. Ganti nomornya.";
@@ -1412,10 +1510,11 @@ function openDetail(id) {
   const payments = S.txns.filter(x => x.refId === id).sort((a, b) => a.date.localeCompare(b.date));
   const isDoc = t.type === "invoice" || t.type === "bill";
   const canW = !!S.db && canEditType(t.type, kindOf(t)) && !(t.type === "bill" && t.whGr);   // purchase dari GR tidak diedit manual
-  let h = `<div class="dl"><div><span>Tanggal</span>${fmtDate(t.date)}</div><div><span>Branch</span>${canW ? `<span class="row" style="gap:6px"><select id="dBranch" aria-label="Branch transaksi"><option value="">—</option>${myBranches().map(b => `<option ${b === t.branch ? "selected" : ""}>${b}</option>`).join("")}</select><button class="btn sm" id="dBranchSave" data-id="${t.id}">Simpan</button></span>` : esc(t.branch || "—")}</div><div><span>${t.type === "bill" ? "No. PO" : "No. bukti"}</span>${esc(t.no)}</div><div><span>Jenis</span>${esc(TYPES[t.type]?.label || t.type)}</div>`;
+  let h = `<div class="dl"><div><span>Tanggal</span>${fmtDate(t.date)}</div><div><span>Branch</span>${canW ? `<span class="row" style="gap:6px"><select id="dBranch" aria-label="Branch transaksi"><option value="">—</option>${myBranches().map(b => `<option ${b === t.branch ? "selected" : ""}>${b}</option>`).join("")}</select><button class="btn sm" id="dBranchSave" data-id="${t.id}">Simpan</button></span>` : esc(t.branch || "—")}</div>${t.whGr ? "" : `<div><span>${t.type === "bill" ? "No. PO" : t.type === "billpay" ? "Kode bayar" : "No. bukti"}</span>${esc(t.no)}</div>`}<div><span>Jenis</span>${esc(TYPES[t.type]?.label || t.type)}</div>`;
   if (t.contactId || t.contactName) h += `<div><span>Supplier</span>${esc(contactName(t.contactId) || t.contactName)}</div>`;
   if (batchOf(t)) h += `<div><span>Batch</span>${esc(bFull(batchOf(t)))}</div>`;
-  if (t.whGr) h += `<div><span>PO Warehouse</span>${esc(t.whPo)} <button class="btn sm" data-whpo="${esc(t.whPo)}">Buka PO</button></div><div><span>No GR</span>${esc(t.whGr)}</div><div><span>Tanggal kedatangan</span>${t.arrival ? fmtDate(t.arrival) : "—"}</div><div><span>Status PO WH</span>${whStatusOf(t.whPo) || "—"}</div>`;
+  if (t.type === "billpay") { const r = S.txns.find(x => x.id === t.refId); if (r && r.whGr) h += `<div><span>No PO</span>${esc(r.whPo)}</div><div><span>No GR</span>${esc(r.whGr)}</div>`; }
+  if (t.whGr) h += `<div><span>No PO</span>${esc(t.whPo)} <button class="btn sm" data-whpo="${esc(t.whPo)}">Buka PO</button></div><div><span>No GR</span>${esc(t.whGr)}</div><div><span>Tanggal kedatangan</span>${t.arrival ? fmtDate(t.arrival) : "—"}</div><div><span>Status PO WH</span>${whStatusOf(t.whPo) || "—"}</div>`;
   h += `<div><span>Order</span>${kindOf(t) === "bulk" ? "Bulk Order" + (t.orderType ? " · " + esc(t.orderType) : "") : "Regular Order"}</div>`;
   if (t.type === "bill" && kindOf(t) === "bulk") h += `<div><span>Dibayar Finance</span>${rp(paidFor(t.id))} <span class="muted">dari ${payments.length} pembayaran</span></div>`;
   else if (t.type === "bill" && isPaid(t) && !t.paidDirect) { const pd = paidFor(t.id), df = pd - num(t.total); h += `<div><span>Dibayar Finance</span>${rp(pd)}${df ? ` <span class="muted">(${df > 0 ? "+" : ""}${rp(df)} dari PO)</span>` : ""}</div>`; }
@@ -1432,7 +1531,9 @@ function openDetail(id) {
   else if (t.items && t.items.length) h += `<div class="tw"><table><thead><tr><th>Uraian</th><th>${t.type === "bill" ? "Kategori" : "Akun"}</th>${t.type === "invoice" ? '<th class="n">Qty</th><th class="n">Harga</th>' : ""}<th class="n">Jumlah</th></tr></thead><tbody>${t.items.map(i => `<tr><td>${esc(i.desc)}</td><td>${esc(i.cat ? i.cat : accLabel(i.acct))}</td>${t.type === "invoice" ? `<td class="n">${fmt(i.qty)}</td><td class="n">${fmt(i.price)}</td>` : ""}<td class="n">${fmt(i.amount)}</td></tr>`).join("")}</tbody></table></div>`;
   if (t.paidDirect) h += `<p class="muted" style="margin:0">Dibayar langsung dari ${esc(accName(t.payFrom))}.</p>`;
   else if (isDoc) h += `<h3 style="font-size:14px">Pembayaran</h3>${payments.length ? `<div class="tw"><table><tbody>${payments.map(p => `<tr class="click" data-txn="${p.id}"><td>${fmtDate(p.date)}</td><td>${esc(p.no)}</td><td>${esc(p.payType || "")}</td><td>${esc(accName(p.lines.find(l => l.acct !== AR && l.acct !== AP)?.acct))}</td><td class="n">${fmt(p.total)}</td></tr>`).join("")}</tbody></table></div>` : '<p class="muted" style="margin:0">Belum ada pembayaran.</p>'}`;
-  const canPay = isDoc && (t.type === "invoice" ? outstanding(t) > 0 && canEditType("custpay") : canPayPO(t));
+  // purchase dari GR: approve / bayar hanya lewat menu Payment
+  const canPay = isDoc && !t.whGr && (t.type === "invoice" ? outstanding(t) > 0 && canEditType("custpay") : canPayPO(t));
+  if (t.whGr && t.type === "bill" && !isPaid(t) && !t.rejected) h += '<p class="hint" style="margin:0">Approve / pembayaran GR ini dilakukan Finance di menu Payment (klik PO, isi tanggal bayar, lalu Approve).</p>';
   const locked = isDoc && payments.length;
   h += `<div class="formfoot"><span class="sum"></span>${canPay ? `<button class="btn pri" data-pay="${t.id}">${t.type === "invoice" ? "Terima pembayaran" : t.whGr && kindOf(t) === "single" ? "Approve / Reject" : "Bayar tagihan"}</button>` : ""}
     ${canW && (t.type !== "billpay" || canDeletePay()) ? `<button class="btn danger" id="delTx" data-id="${t.id}" ${locked ? 'disabled title="Hapus pembayarannya dulu"' : ""}>Hapus transaksi</button>` : ""}<span class="err" id="fErr" role="alert">${locked ? "" : ""}</span></div>`;
@@ -1525,7 +1626,7 @@ document.addEventListener("click", e => {
   if (el.dataset.pay) {
     const t = S.txns.find(x => x.id === el.dataset.pay);
     // Regular Order dari GR Warehouse: Finance menentukan nominal final lalu Approve / Reject di jendela PO
-    if (t && t.type === "bill" && t.whGr && kindOf(t) === "single") { closeModal(); return whOpen(t.whPo, "payment"); }
+    if (t && t.type === "bill" && t.whGr) { closeModal(); return whOpen(t.whPo, "payment"); }
     closeModal(); return openForm(t.type === "invoice" ? "custpay" : "billpay", { refId: t.id });
   }
   if (el.dataset.delline !== undefined && F) { F.lines.splice(+el.dataset.delline, 1); if (!F.lines.length) addLine(); $("#linesWrap").innerHTML = linesHtml(); return updateTotals(); }

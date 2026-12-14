@@ -30,8 +30,14 @@ const stkNeedBranch = what => `<section class="panel"><div class="empty">Pilih b
 const q2 = n => fmtQty(Math.round((+n || 0) * 1000) / 1000);
 // foto item GR (thumbnail, klik = buka ukuran penuh) & foto invoice dari API Inbound
 const grThumbs = (imgs, item) => (imgs || []).length ? `<span class="gr-thumbs">${imgs.slice(0, 4).map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener" title="Foto ${esc(item || "")} ${i + 1}"><img src="${esc(u)}" loading="lazy" alt="Foto ${esc(item || "")}"></a>`).join("")}${imgs.length > 4 ? `<a href="${esc(imgs[4])}" target="_blank" rel="noopener" class="muted">+${imgs.length - 4}</a>` : ""}</span>` : "";
+// foto sebagai tautan di kolom tersendiri (klik = buka foto)
+const grPhotoLinks = (inv, imgs) => { imgs = [...new Set(imgs || [])];
+  const h = (inv ? `<a href="${esc(inv)}" target="_blank" rel="noopener" class="ph-link">🧾 Invoice</a>` : "")
+    + imgs.slice(0, 6).map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener" class="ph-link">📷 ${imgs.length > 1 ? "Foto " + (i + 1) : "Foto item"}</a>`).join("")
+    + (imgs.length > 6 ? `<span class="muted">+${imgs.length - 6}</span>` : "");
+  return h ? `<span class="ph-links">${h}</span>` : '<span class="muted">—</span>'; };
 const grPhotoCell = (p, item) => { if (!p) return '<span class="muted">—</span>'; const imgs = (p.items || {})[String(item || "").trim().toLowerCase()] || [];
-  const h = (p.invoice ? `<a href="${esc(p.invoice)}" target="_blank" rel="noopener" class="gr-inv" title="Foto invoice">🧾 Invoice</a>` : "") + grThumbs(imgs, item); return h || '<span class="muted">—</span>'; };
+  return grPhotoLinks(p.invoice, imgs); };
 // lokasi stok: dapur branch, Mini Warehouse branch ("MW <branch>"), atau DC. '' = semua dapur, '@mw' = semua Mini Warehouse
 const stkLoc = () => S.branch === "DC" ? "DC" : (S.stk.site === "mw" ? (S.branch ? "MW " + S.branch : "@mw") : S.branch);
 const stkLocLabel = (l = stkLoc()) => l === "" ? "semua branch" : l === "@mw" ? "semua Mini Warehouse" : l;

@@ -153,14 +153,15 @@ function lockInputs() {
 /* ---------- nomor dokumen lintas branch ---------- */
 /* Format nomor: PO + YYMM + 4 digit (PO26110001), PAY + YYMM + 4 digit (PAY26110001); urutan mulai lagi tiap bulan. */
 const noPrefix = (type, date) => TYPES[type].prefix + String(date || todayStr()).slice(2, 4) + String(date || todayStr()).slice(5, 7);
+const noDigits = p => /^OUT/.test(p) ? 3 : 4;   // kode bayar: OUT + YYMM + 3 digit (OUT2612001)
 function localMaxNo(prefix) {
-  let max = 0; const re = new RegExp("^" + prefix + "(\\d{4})$");
+  let max = 0; const re = new RegExp("^" + prefix + "(\\d{" + noDigits(prefix) + ",})$");
   for (const t of S.txns) { const m = re.exec(t.no || ""); if (m && +m[1] > max) max = +m[1]; }
   return max;
 }
 async function assignNo(type, date) {
   const p = noPrefix(type, date), local = localMaxNo(p);
-  if (S.db.nextNo) return p + String(await S.db.nextNo(p, local)).padStart(4, "0");
+  if (S.db.nextNo) return p + String(await S.db.nextNo(p, local)).padStart(noDigits(p), "0");
   const ref = S.db.doc("counters/" + p);
   const n = await S.db.runTransaction(async tx => {
     const s = await tx.get(ref);
@@ -168,7 +169,7 @@ async function assignNo(type, date) {
     tx.set(ref, { last: last + 1, updatedAt: new Date().toISOString() });
     return last + 1;
   });
-  return p + String(n).padStart(4, "0");
+  return p + String(n).padStart(noDigits(p), "0");
 }
 async function syncCounters() {
   if (!isAdmin() || syncCounters.done) return; syncCounters.done = true;
