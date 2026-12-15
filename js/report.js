@@ -78,21 +78,21 @@ function reportData() {
   if (r.sub === "purchase") {
     cols = [...(!S.rpBis ? [["Bisnis", "text", 10]] : []), ["Tanggal PO", "date", 12], ["No PO", "text", 22], ["No GR", "text", 26], ["Branch", "text", 14], ["Batch", "text", 10], ["Supplier", "text", 24], ["Jenis pembayaran", "text", 18], ...(bulk ? [["Tipe order", "text", 12]] : []),
       ["Jumlah item", "num", 10], ["Nilai GR", "money", 14], ["Tagihan", "money", 14], ["Dibayar", "money", 14], ["Sisa", "money", 14], ["Selisih invoice", "money", 14], ["Status", "text", 10], ["Catatan Finance", "text", 24], ["Keterangan", "text", 30], ["Diinput oleh", "text", 20]];
-    rows = bills.filter(t => inRange(t.date, r)).sort((a, b) => (a.date || "").localeCompare(b.date || "") || (a.no || "").localeCompare(b.no || "")).map(t => [...(!S.rpBis ? [t.bisnis || "HG"] : []), t.date, poNo(t), t.whGr || "", t.branch || "", bFull(t.batch) || t.batch || "", who_(t), t.payType || "Full Payment", ...(bulk ? [ot(t)] : []),
+    rows = bills.filter(t => inRange(t.date, r)).sort((a, b) => (a.date || "").localeCompare(b.date || "") || (a.no || "").localeCompare(b.no || "")).map(t => [...(!S.rpBis ? [t.bisnis || "HG"] : []), t.date, poNo(t), t.whGr ? grNo(t) : "", t.branch || "", bFull(t.batch) || t.batch || "", who_(t), t.payType || "Full Payment", ...(bulk ? [ot(t)] : []),
       (t.items || []).length, num(t.total), payTarget(t), rpPaid(t), outstanding(t), rpSelisih(t), rpStatus(t), t.payNote || "", t.memo || "", t.createdBy || ""]);
   } else if (r.sub === "payment") {
     const byId = new Map(bills.map(b => [b.id, b]));
     cols = [...(!S.rpBis ? [["Bisnis", "text", 10]] : []), ["Tanggal payment", "date", 14], ["No Payment", "text", 15], ["Branch", "text", 14], ["Batch", "text", 10], ["No PO", "text", 22], ["No GR", "text", 26], ["Supplier", "text", 24], ["Jenis pembayaran", "text", 18], ...(bulk ? [["Tipe order", "text", 12]] : []),
       ["Nilai GR", "money", 14], ["Jumlah dibayar", "money", 14], ["Selisih invoice", "money", 14], ["Status", "text", 10], ["Keterangan", "text", 30], ["Diinput oleh", "text", 20]];
     rows = (S.txnsAll || S.txns).filter(t => t.type === "billpay" && mine(t) && inRange(t.date, r)).sort((a, b) => (a.date || "").localeCompare(b.date || "") || (a.no || "").localeCompare(b.no || "")).map(p => { const b = byId.get(p.refId) || S.txns.find(x => x.id === p.refId) || {};
-      return [...(!S.rpBis ? [p.bisnis || "HG"] : []), p.date, p.no, p.branch || "", bFull(p.batch) || p.batch || "", b.id ? poNo(b) : p.refNo || "", b.whGr || "", who_(p) || who_(b), p.payType || "Full Payment", ...(bulk ? [ot(b)] : []), num(b.total), num(p.total), b.id ? rpSelisih(b) : 0, b.id ? rpStatus(b) : "", p.memo || "", p.createdBy || ""]; });
+      return [...(!S.rpBis ? [p.bisnis || "HG"] : []), p.date, p.no, p.branch || "", bFull(p.batch) || p.batch || "", b.id ? poNo(b) : p.refNo || "", b.whGr ? grNo(b) : "", who_(p) || who_(b), p.payType || "Full Payment", ...(bulk ? [ot(b)] : []), num(b.total), num(p.total), b.id ? rpSelisih(b) : 0, b.id ? rpStatus(b) : "", p.memo || "", p.createdBy || ""]; });
   } else {
     cols = [...(!S.rpBis ? [["Bisnis", "text", 10]] : []), ["Tanggal PO", "date", 12], ["No PO", "text", 22], ["No GR", "text", 26], ["Branch", "text", 14], ["Batch", "text", 10], ["Status", "text", 10], ["Jenis pembayaran", "text", 18], ...(bulk ? [["Tipe order", "text", 12]] : []), ["Supplier", "text", 24],
       ["Kategori", "text", 16], ["SKU", "text", 14], ["Item name", "text", 28], ["Qty beli", "num", 10], ["UOM beli", "text", 9], ["Konversi", "num", 9], ["Qty", "num", 10], ["UOM", "text", 8],
       ["Harga / UOM beli", "money", 14], ["Harga / UOM", "money", 14], ["Jumlah", "money", 14], ["Dibayar", "money", 14], ["Selisih invoice", "money", 14], ["Cost center", "text", 12]];
     rows = [];
     bills.filter(t => inRange(t.date, r)).sort((a, b) => (a.date || "").localeCompare(b.date || "") || (a.no || "").localeCompare(b.no || "")).forEach(t => (t.items || []).forEach(i => rows.push([
-      ...(!S.rpBis ? [t.bisnis || "HG"] : []), t.date, poNo(t), t.whGr || "", t.branch || "", bFull(t.batch) || t.batch || "", rpStatus(t), t.payType || "Full Payment", ...(bulk ? [ot(t)] : []), who_(t),
+      ...(!S.rpBis ? [t.bisnis || "HG"] : []), t.date, poNo(t), t.whGr ? grNo(t) : "", t.branch || "", bFull(t.batch) || t.batch || "", rpStatus(t), t.payType || "Full Payment", ...(bulk ? [ot(t)] : []), who_(t),
       i.kategori || "", i.sku || "", i.desc || "", num(i.qtyBuy ?? i.qty), i.uomBuy || i.uom || "", num(i.conv) || 1, num(i.qty), i.uom || "", num(i.priceBuy ?? i.price), num(i.price), num(i.amount),
       num(t.total) ? round(rpPaid(t) * num(i.amount) / num(t.total)) : 0, num(t.total) ? round(rpSelisih(t) * num(i.amount) / num(t.total)) : 0, i.cat || ""])));
   }

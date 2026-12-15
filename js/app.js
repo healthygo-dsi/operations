@@ -519,11 +519,11 @@ function rcInputs(branch, batch, bis = curBis()) {
   const id = stkId(branch, batch, S.kind, bis);
   if (S.rcDraft[id]) return S.rcDraft[id];
   const saved = S.recap[id];
-  if (saved) return { id, branch, batch, start: saved.start || "", porsi: saved.porsi ?? "", avgPrice: saved.avgPrice ?? "", foodCost: saved.foodCost ?? "", gas: saved.gas ?? "", targets: { ...(saved.targets || {}) }, dirty: false };
+  if (saved) return { id, branch, batch, start: saved.start || "", porsi: saved.porsi ?? "", avgPrice: saved.avgPrice ?? "", foodCost: saved.foodCost ?? "", gas: saved.gas ?? "", gasDaily: { ...(saved.gasDaily || {}) }, targets: { ...(saved.targets || {}) }, dirty: false };
   // belum ada: ambil target & avg price dari recap terakhir branch ini
   const last = Object.values(S.recap).filter(r => r.branch === branch && (r.bisnis || "HG") === (bis === "ALL" ? "HG" : bis) && batchNo(r.batch) < batchNo(batch)).sort((a, b) => batchNo(b.batch) - batchNo(a.batch))[0];
   const first = S.txns.filter(t => t.type === "bill" && kindOf(t) === "single" && t.branch === branch && t.batch === batch).map(t => t.date).sort()[0] || "";
-  return { id, branch, batch, start: first, porsi: "", avgPrice: last ? last.avgPrice ?? "" : "", foodCost: "", gas: "", targets: last ? { ...(last.targets || {}) } : {}, dirty: false, fromBatch: last ? last.batch : "" };
+  return { id, branch, batch, start: first, porsi: "", avgPrice: last ? last.avgPrice ?? "" : "", foodCost: "", gas: "", gasDaily: {}, targets: last ? { ...(last.targets || {}) } : {}, dirty: false, fromBatch: last ? last.batch : "" };
 }
 // jumlah box (bisnis HG) per branch & batch dari tabel box_qty (sinkron spreadsheet Box)
 S.rcBox = {};
@@ -541,7 +541,10 @@ function rcData(inp) {
   const rows = new Map(days.map(d => [d, { date: d, c: z(), total: 0, paid: 0, unpaid: 0 }]));
   const other = { date: "", c: z(), total: 0, paid: 0, unpaid: 0, n: 0 };
   const total = z(); let direct = 0, indirect = 0, dPaid = 0, dUnpaid = 0;
-  const GAS = "Gas LPG/Alam", gasManual = inp.gas !== "" && inp.gas !== undefined && inp.gas !== null ? num(inp.gas) : null;   // Gas diisi manual per batch
+  // Gas LPG/Alam diisi manual per tanggal (gasDaily); isian lama per batch (gas) tetap dihitung bila belum ada isian per tanggal
+  const GAS = "Gas LPG/Alam", gd = Object.entries(inp.gasDaily || {}).filter(([, v]) => v !== "" && v != null);
+  const gasLegacy = !gd.length && inp.gas !== "" && inp.gas !== undefined && inp.gas !== null ? num(inp.gas) : null;
+  const gasManual = gd.length ? gd.reduce((t, [, v]) => t + num(v), 0) : gasLegacy;
   const ind = Object.fromEntries(RC_PAY.map(p => [p[0], 0])); let indUnpaid = 0;
   for (const b of bills) {
     const T = num(b.total) || 1; const paidShare = Math.min(1, Math.max(0, (num(b.total) - outstanding(b)) / T));
@@ -563,6 +566,10 @@ function rcData(inp) {
       else { S.txns.filter(p => p.refId === b.id).forEach(p => { const k = ind[p.payType] !== undefined ? p.payType : "Full Payment"; ind[k] += num(p.total) * r; }); indUnpaid += outstanding(b) * r; }
     }
   }
+  for (const [dt, v] of gd) {   // gas per tanggal: dihitung lunas
+    let row = rows.get(dt); if (!row) { row = { date: dt, c: z(), total: 0, paid: 0, unpaid: 0, outside: true }; rows.set(dt, row); }
+    const a = num(v); row.c[GAS] += a; row.total += a; row.paid += a;
+  }
   if (gasManual !== null) { total[GAS] += gasManual; direct += gasManual; dPaid += gasManual; }
   // stok
   const stk = S.stock[stkId(branch, batch)]; const awal = z(), sisa = z(), pakaiStok = { v: 0 };
@@ -573,7 +580,7 @@ function rcData(inp) {
   const porsi = rcBoxOf(inp.branch, inp.batch) ?? 0, avg = num(inp.avgPrice), food = num(inp.foodCost);
   const tAwal = sum(awal), tSisa = sum(sisa);
   const seharusnya = tAwal + direct - food;
-  return { gasManual, bills, start, days: [...rows.values()].sort((a, b) => a.date.localeCompare(b.date)), other, total, direct, indirect, dPaid, dUnpaid, ind, indUnpaid, awal, sisa, tAwal, tSisa, hasAwal, hasSisa, stk, pakaiStok: pakaiStok.v, porsi, avg, food, seharusnya, variance: seharusnya - tSisa, income: porsi * avg, costTotal: direct + indirect };
+  return { gasManual, gasLegacy, bills, start, days: [...rows.values()].sort((a, b) => a.date.localeCompare(b.date)), other, total, direct, indirect, dPaid, dUnpaid, ind, indUnpaid, awal, sisa, tAwal, tSisa, hasAwal, hasSisa, stk, pakaiStok: pakaiStok.v, porsi, avg, food, seharusnya, variance: seharusnya - tSisa, income: porsi * avg, costTotal: direct + indirect };
 }
 function vRecap() {
   if (!BATCHES.includes(S.stkBatch)) S.stkBatch = defaultBatch(BATCHES.slice().reverse());
@@ -601,7 +608,8 @@ function renderRecap() {
   const cpb = per(d.costTotal);
   const state = inp.dirty ? "Ada perubahan yang belum disimpan." : saved ? "Tersimpan " + new Date(saved.updatedAt).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" }) : inp.fromBatch ? "Target cost/box & avg price diambil dari " + inp.fromBatch + ". Belum disimpan." : "Belum disimpan.";
   const H = `<tr><th>Keterangan</th>${RC_COLS.map(c => `<th class="n">${esc(c)}</th>`).join("")}<th class="n">Total</th>`;
-  const dayRow = (r, label) => `<tr><td style="white-space:nowrap">${label}</td>${cells(r.c)}<td class="n"><b>${fmt(r.total)}</b></td><td class="n">${fmt(r.paid)}</td><td class="n">${r.unpaid > 0.5 ? `<span class="err">${fmt(r.unpaid)}</span>` : fmt(r.unpaid)}</td></tr>`;
+  const GASC = "Gas LPG/Alam", gasIn = dt => numIn("g:" + dt, (inp.gasDaily || {})[dt] ?? "", "Gas LPG/Alam " + fmtDate(dt) + " (Rp)", 100);
+  const dayRow = (r, label) => `<tr><td style="white-space:nowrap">${label}</td>${RC_COLS.map(c => `<td class="n">${c === GASC && r.date ? gasIn(r.date) : fmt(r.c[c])}</td>`).join("")}<td class="n"><b>${fmt(r.total)}</b></td><td class="n">${fmt(r.paid)}</td><td class="n">${r.unpaid > 0.5 ? `<span class="err">${fmt(r.unpaid)}</span>` : fmt(r.unpaid)}</td></tr>`;
   const sisaBox = Object.fromEntries(RC_COLS.map(c => [c, tg(c) - per(d.total[c])]));
   const sisaRp = Object.fromEntries(RC_COLS.map(c => [c, tg(c) * d.porsi - d.total[c]]));
   const neg = v => v < 0 ? `<span class="err">${fmt(v)}</span>` : fmt(v);
@@ -629,14 +637,14 @@ function renderRecap() {
     <div class="tw"><table class="rct"><thead>${H}<th class="n">Paid</th><th class="n">Unpaid</th></tr></thead><tbody>
       ${d.days.map(r => dayRow(r, r.outside ? fmtDate(r.date) + ' <span class="pill late" title="Tanggal di luar periode batch">di luar batch</span>' : fmtDate(r.date))).join("")}
       ${d.other.total ? dayRow(d.other, '<span class="err">Tanpa tanggal</span>') : ""}
-      <tr class="inrow"><td>Gas LPG/Alam <span class="tag">isi manual</span></td>${RC_COLS.map(c => c === "Gas LPG/Alam" ? `<td class="n">${numIn("gas", inp.gas ?? "", "Gas LPG/Alam batch ini (Rp)", 110)}</td>` : "<td></td>").join("")}<td class="n"><b>${fmt(d.gasManual || 0)}</b></td><td colspan="2" class="hint">dihitung lunas</td></tr>
+      ${d.gasLegacy !== null ? `<tr><td>Gas LPG/Alam <span class="tag">isian lama per batch</span></td>${RC_COLS.map(c => `<td class="n">${c === GASC ? fmt(d.gasLegacy) : ""}</td>`).join("")}<td class="n"><b>${fmt(d.gasLegacy)}</b></td><td colspan="2" class="hint">isi per tanggal untuk mengganti</td></tr>` : ""}
       <tr class="tot"><td>Total Cost</td>${cells(d.total)}<td class="n">${fmt(d.direct)}</td><td class="n">${fmt(d.dPaid)}</td><td class="n">${fmt(d.dUnpaid)}</td></tr>
       <tr class="inrow"><td>Target Cost/box <span class="tag">isi</span></td>${RC_COLS.map(c => `<td class="n">${numIn("t:" + c, inp.targets[c] ?? "", "Target cost per box " + c, 90)}</td>`).join("")}<td class="n"><b>${fmt(tgTotal)}</b></td><td colspan="2"></td></tr>
       <tr><td>Purchase Cost/box</td>${RC_COLS.map(c => `<td class="n">${fmt(per(d.total[c]))}</td>`).join("")}<td class="n">${fmt(per(d.direct))}</td><td colspan="2"></td></tr>
       <tr><td>Sisa Budget/box</td>${RC_COLS.map(c => `<td class="n">${neg(sisaBox[c])}</td>`).join("")}<td class="n">${neg(tgTotal - per(d.direct))}</td><td colspan="2"></td></tr>
       <tr><td>Sisa Budget (Rp)</td>${RC_COLS.map(c => `<td class="n">${neg(sisaRp[c])}</td>`).join("")}<td class="n"><b>${neg(tgTotal * d.porsi - d.direct)}</b></td><td colspan="2"></td></tr>
     </tbody></table></div>
-    <p class="hint" style="padding:0 18px">Baris harian diambil dari PO branch ini dengan batch ${esc(S.stkBatch)} (${esc(batchRangeLabel(S.stkBatch))}), dikelompokkan dari kategori item. Paid/Unpaid mengikuti status pembayaran PO. Sisa Budget (Rp) = target/box × total porsi − total cost.${d.porsi ? "" : " Isi <b>Total porsi</b> di bawah agar nilai per box terhitung."}</p>
+    <p class="hint" style="padding:0 18px">Baris harian diambil dari PO branch ini dengan batch ${esc(S.stkBatch)} (${esc(batchRangeLabel(S.stkBatch))}), dikelompokkan dari kategori item. Paid/Unpaid mengikuti status pembayaran PO. Gas LPG/Alam diisi manual per tanggal (kolom Gas, dihitung lunas). Sisa Budget (Rp) = target/box × total porsi − total cost.${d.porsi ? "" : " Isi <b>Total porsi</b> di bawah agar nilai per box terhitung."}</p>
   </section>
 
   <section class="panel"><header><h2>Stok &amp; Food Cost</h2></header>
@@ -676,7 +684,7 @@ async function saveRecap(btn) {
   const nz = v => v === "" || v === undefined ? "" : num(v);
   btn.disabled = true; btn.textContent = "Menyimpan…";
   try {
-    await S.db.doc("recap/" + inp.id).set({ branch: inp.branch, batch: inp.batch, start: rcData(inp).start, porsi: rcBoxOf(inp.branch, inp.batch) || null, avgPrice: nz(inp.avgPrice), foodCost: nz(inp.foodCost), gas: nz(inp.gas), targets, updatedAt: new Date().toISOString() });
+    await S.db.doc("recap/" + inp.id).set({ branch: inp.branch, batch: inp.batch, start: rcData(inp).start, porsi: rcBoxOf(inp.branch, inp.batch) || null, avgPrice: nz(inp.avgPrice), foodCost: nz(inp.foodCost), ...(() => { const gd = Object.fromEntries(Object.entries(inp.gasDaily || {}).filter(([, v]) => v !== "" && v != null).map(([k, v]) => [k, num(v)])); const n = Object.keys(gd).length; return { gasDaily: gd, gas: n ? Object.values(gd).reduce((a, b) => a + b, 0) : nz(inp.gas) }; })(), targets, updatedAt: new Date().toISOString() });
     delete S.rcDraft[inp.id]; toast("Recap cost " + inp.branch + " " + inp.batch + " tersimpan."); render();
   } catch (e) { toast(writeMsg(e)); btn.disabled = false; btn.textContent = "Simpan recap"; }
 }
@@ -739,10 +747,11 @@ function renderDetailTable() {
     return;
   }
   const pr = pgRows("dti_" + S.kind, JSON.stringify([d, S.branch, S.byear.dtBatch]), rows);
-  el.innerHTML = `<div class="tw"><table><thead><tr><th>Tanggal</th><th>Branch</th><th>Batch</th><th>No PO</th><th>No GR</th><th>Status bayar</th><th>Jenis pembayaran</th>${isBulk() ? "<th>Tipe order</th>" : ""}<th>Supplier</th><th>Kategori</th><th>Item Name</th><th class="n">Qty</th><th>UOM</th><th class="n">Harga (Rp)</th><th class="n">Jumlah (Rp)</th><th>Cost center</th></tr></thead><tbody>${pr.rows.map(r => `<tr class="click" data-txn="${r.b.id}"><td style="white-space:nowrap">${fmtDate(r.b.date)}</td><td>${esc(r.b.branch || "—")}</td><td>${esc(bFull(r.b.batch) || "—")}</td><td style="white-space:nowrap">${esc(r.b.whPo || r.b.no)}</td><td style="white-space:nowrap">${esc(r.b.whGr || "—")}</td><td>${statusPill(r.b)}</td><td>${esc(r.b.payType || "Full Payment")}</td>${isBulk() ? `<td>${esc(r.b.orderType || "Bahan Baku")}</td>` : ""}<td>${esc(r.who)}</td><td>${esc(r.i.kategori || "—")}</td><td><b>${esc(r.i.desc)}</b>${r.i.sku ? `<div class="hint">${esc(r.i.sku)}</div>` : ""}</td><td class="n">${fmtQty(r.i.qty)}${buyHint(r.i)}</td><td>${esc(r.i.uom || "")}</td><td class="n">${fmt(r.i.price)}</td><td class="n">${fmt(r.i.amount)}</td><td>${esc(r.i.cat || "")}</td></tr>`).join("")}<tr class="tot"><td colspan="${isBulk() ? 14 : 13}">Total ${rows.length} item dari ${pos} PO</td><td class="n">${fmt(total)}</td><td></td></tr></tbody></table></div>${pr.pager}`;
+  el.innerHTML = `<div class="tw"><table><thead><tr><th>Tanggal</th><th>Branch</th><th>Batch</th><th>No PO</th><th>No GR</th><th>Status bayar</th><th>Jenis pembayaran</th>${isBulk() ? "<th>Tipe order</th>" : ""}<th>Supplier</th><th>Kategori</th><th>Item Name</th><th class="n">Qty</th><th>UOM</th><th class="n">Harga (Rp)</th><th class="n">Jumlah (Rp)</th><th>Cost center</th></tr></thead><tbody>${pr.rows.map(r => `<tr class="click" data-txn="${r.b.id}"><td style="white-space:nowrap">${fmtDate(r.b.date)}</td><td>${esc(r.b.branch || "—")}</td><td>${esc(bFull(r.b.batch) || "—")}</td><td style="white-space:nowrap">${esc(r.b.whPo || r.b.no)}</td><td style="white-space:nowrap">${esc(grNo(r.b))}</td><td>${statusPill(r.b)}</td><td>${esc(r.b.payType || "Full Payment")}</td>${isBulk() ? `<td>${esc(r.b.orderType || "Bahan Baku")}</td>` : ""}<td>${esc(r.who)}</td><td>${esc(r.i.kategori || "—")}</td><td><b>${esc(r.i.desc)}</b>${r.i.sku ? `<div class="hint">${esc(r.i.sku)}</div>` : ""}</td><td class="n">${fmtQty(r.i.qty)}${buyHint(r.i)}</td><td>${esc(r.i.uom || "")}</td><td class="n">${fmt(r.i.price)}</td><td class="n">${fmt(r.i.amount)}</td><td>${esc(r.i.cat || "")}</td></tr>`).join("")}<tr class="tot"><td colspan="${isBulk() ? 14 : 13}">Total ${rows.length} item dari ${pos} PO</td><td class="n">${fmt(total)}</td><td></td></tr></tbody></table></div>${pr.pager}`;
 }
 const poNo = t => (t && (t.whPo || (t.whGr ? "" : t.no))) || "—";   // kode PO (PO…), bukan kode GR (PB…)
-const grNo = t => (t && t.whGr) || "—";
+const isBypass = gr => /^BYPASS-/.test(gr || "");   // GR bypass: PO Advance / Petty Cash / Marketplace dianggap datang di tanggal PO
+const grNo = t => (t && t.whGr) ? (isBypass(t.whGr) ? "Bypass GR" : t.whGr) : "—";
 const poKey = b => b.whPo ? "wh:" + b.whPo : "id:" + b.id;
 // Purchase Detail › Per No PO: klik = semua item PO beserta No GR & fotonya
 async function openPoDetail(key) {
@@ -755,7 +764,7 @@ async function openPoDetail(key) {
     h += `<div class="tw"><table><thead><tr><th>No GR</th><th>Tgl kedatangan</th><th>Item Name</th><th class="n">Qty</th><th>UOM</th><th class="n">Harga (Rp)</th><th class="n">Jumlah (Rp)</th><th>Foto item</th><th>Status bayar</th></tr></thead><tbody>`;
     bills.forEach(b => { const p = (PH && PH[b.whGr]) || {}, its = b.items || [];
       its.forEach((i, ix) => { const imgs = (p.items || {})[String(i.desc || "").trim().toLowerCase()] || [];
-        h += `<tr${ix === 0 ? ' class="grp-first"' : ""}>${ix === 0 ? `<td rowspan="${its.length}" style="white-space:nowrap;vertical-align:top"><b>${esc(b.whGr || b.no)}</b>${p.invoice ? `<div><a href="${esc(p.invoice)}" target="_blank" rel="noopener" class="ph-link">🧾 Invoice</a></div>` : ""}</td><td rowspan="${its.length}" style="white-space:nowrap;vertical-align:top">${b.arrival ? fmtDate(b.arrival) : "—"}</td>` : ""}
+        h += `<tr${ix === 0 ? ' class="grp-first"' : ""}>${ix === 0 ? `<td rowspan="${its.length}" style="white-space:nowrap;vertical-align:top"><b>${esc(b.whGr ? grNo(b) : b.no)}</b>${p.invoice ? `<div><a href="${esc(p.invoice)}" target="_blank" rel="noopener" class="ph-link">🧾 Invoice</a></div>` : ""}</td><td rowspan="${its.length}" style="white-space:nowrap;vertical-align:top">${b.arrival ? fmtDate(b.arrival) : "—"}</td>` : ""}
           <td><b>${esc(i.desc)}</b>${i.kategori ? `<div class="hint">${esc(i.kategori)}</div>` : ""}</td><td class="n">${fmtQty(i.qty)}</td><td>${esc(i.uom || "")}</td><td class="n">${fmt(i.price)}</td><td class="n">${fmt(i.amount)}</td>
           <td>${PH ? grItemPhotos(imgs) || '<span class="muted">—</span>' : '<span class="muted">memuat…</span>'}</td>${ix === 0 ? `<td rowspan="${its.length}" style="vertical-align:top">${statusPill(b)}<div><button class="btn sm" data-txn="${b.id}" style="margin-top:4px">Detail</button></div></td>` : ""}</tr>`; }); });
     h += `<tr class="tot"><td colspan="6">Total ${bills.reduce((s, b) => s + (b.items || []).length, 0)} item dari ${bills.length} GR</td><td class="n">${fmt(total)}</td><td colspan="2"></td></tr></tbody></table></div>`;
@@ -1101,7 +1110,7 @@ function vPembayaran() {
 }
 // No PO / No GR dari pembayaran (atau purchase yang dibayar langsung)
 function payRef(x) { const b = x.type === "bill" ? x : S.txns.find(t => t.id === x.refId) || {};
-  return { po: b.whPo || (b.whGr ? "" : b.no) || x.refNo || "—", gr: b.whGr || "—", bill: b }; }
+  return { po: b.whPo || (b.whGr ? "" : b.no) || x.refNo || "—", gr: grNo(b), bill: b }; }
 // Payment › Summary per supplier: untuk Head Finance cek pembayaran berdasarkan tanggal bayar
 function payStatePs() { const [f, t] = monthRange(period()); return S.ps || (S.ps = { from: f, to: t, ord: "", q: "", open: {} }); }
 function paySupData() {
@@ -1786,7 +1795,7 @@ document.addEventListener("change", e => {
   if (el.id === "rcBatch") { S.stkBatch = el.value; return render(); }
   if (el.id === "rcStart" || el.dataset.rc !== undefined) {
     const inp = S.rcDraft[stkId(S.branch, S.stkBatch)]; if (!inp) return;
-    if (el.id === "rcStart") inp.start = el.value; else if (el.dataset.rc.startsWith("t:")) inp.targets[el.dataset.rc.slice(2)] = el.value; else inp[el.dataset.rc] = el.value;
+    if (el.id === "rcStart") inp.start = el.value; else if (el.dataset.rc.startsWith("t:")) inp.targets[el.dataset.rc.slice(2)] = el.value; else if (el.dataset.rc.startsWith("g:")) { inp.gasDaily = inp.gasDaily || {}; if (el.value === "") delete inp.gasDaily[el.dataset.rc.slice(2)]; else inp.gasDaily[el.dataset.rc.slice(2)] = el.value; } else inp[el.dataset.rc] = el.value;
     inp.dirty = true;
     setTimeout(() => { const a = document.activeElement, k = a && a.dataset ? a.dataset.rc : null; renderRecap(); if (k) { const n = document.querySelector(`[data-rc="${CSS.escape(k)}"]`); if (n) n.focus(); } }, 0);
     return;

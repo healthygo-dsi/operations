@@ -301,10 +301,10 @@ async function deleteUser(btn) {
 }
 
 /* =================== MENU SETTING =================== */
-const SET_TABS = [["branch", "Master Branch"], ["batch", "Master Batch"], ["vendor", "Master Vendor"], ["item", "Master Item"], ["stok", "Stok"], ["role", "Master Role"], ["akses", "Akses per Role"], ["sesi", "Sesi Login"]];
+const SET_TABS = [["branch", "Master Branch"], ["batch", "Master Batch"], ["vendor", "Master Vendor"], ["item", "Master Item"], ["stok", "Stok"], ["bypass", "Bypass GR"], ["role", "Master Role"], ["akses", "Akses per Role"], ["sesi", "Sesi Login"]];
 function vSetting() {
   const tabs = `<div class="tabs">${SET_TABS.map(([k, l]) => `<button data-settab="${k}" class="${S.setTab === k ? "on" : ""}">${l}</button>`).join("")}</div>`;
-  const body = { branch: () => setBranch() + whBranchMapPanel(), batch: setBatch, vendor: setVendor, item: setItem, stok: () => stockSettingsPanel(), role: setRole, akses: setAkses, sesi: setSesi }[S.setTab]();
+  const body = { branch: () => setBranch() + whBranchMapPanel(), batch: setBatch, vendor: setVendor, item: setItem, stok: () => stockSettingsPanel(), bypass: setBypass, role: setRole, akses: setAkses, sesi: setSesi }[S.setTab]();
   return `<section class="panel">${tabs}</section>${body}`;
 }
 const usedBranch = name => S.txns.filter(t => t.branch === name).length + Object.values(S.stock).filter(s => s.branch === name).length + Object.values(S.recap).filter(s => s.branch === name).length;
@@ -342,6 +342,33 @@ async function deleteBranchDoc(btn) {
   if (!btn.classList.contains("arm")) { btn.classList.add("arm"); btn.textContent = "Klik lagi untuk menghapus"; return; }
   try { await S.db.doc("branches/" + btn.dataset.id).delete(); closeModal(); toast("Branch dihapus."); } catch (e) { err(fsErr(e)); }
 }
+
+/* --- bypass GR: jenis pembayaran otomatis per supplier PO --- */
+function setBypass() {
+  if (!S.bpr) { S.bpr = { loading: true, rules: [], suppliers: [] }; S.db.supplierRules().then(d => { S.bpr = d || { rules: [], suppliers: [] }; render(); }).catch(e => { S.bpr = { err: e.message || String(e), rules: [], suppliers: [] }; render(); }); }
+  const b = S.bpr, adm = isAdmin(), opts = cur => ["Advance", "Petty Cash Advance", "Marketplace"].map(k => `<option ${k === cur ? "selected" : ""}>${k}</option>`).join("");
+  return `<section class="panel"><header><h2>Bypass GR</h2><span class="hint">PO approved dengan jenis pembayaran Advance, Petty Cash Advance, atau Marketplace dianggap sudah datang di tanggal PO (qty & harga PO), tanpa No GR. GR dari Warehouse untuk PO itu diabaikan.</span></header>
+    ${b.loading ? '<div class="empty">Memuat…</div>' : b.err ? `<div class="banner" style="margin:0 18px 18px">${esc(b.err)}</div>` : `<div class="body">
+      <p class="hint" style="margin-top:0">Jenis pembayaran PO diambil dari aturan supplier di bawah. Purchasing tetap bisa mengubahnya per PO (buka PO di menu Purchase). PO yang GR aslinya sudah dibayar tidak di-bypass. Saat ini <b>${fmt(b.bypass_po || 0)} PO</b> di-bypass.</p>
+      ${b.rules.length ? `<div class="tw"><table><thead><tr><th>Supplier PO</th><th>Jenis pembayaran</th><th class="n">PO approved</th><th>Diubah</th>${adm ? "<th></th>" : ""}</tr></thead><tbody>${b.rules.map(r => `<tr><td><b>${esc(r.name || r.supplier)}</b></td>
+        <td>${adm ? `<select data-bprpt="${esc(r.supplier)}">${opts(r.pay_type)}</select>` : esc(r.pay_type)}</td><td class="n">${fmt(r.po || 0)}</td><td class="muted">${esc(r.by || "")}${r.at ? " · " + fmtDate(String(r.at).slice(0, 10)) : ""}</td>
+        ${adm ? `<td class="n"><button class="btn sm danger" data-bprdel="${esc(r.supplier)}">Hapus</button></td>` : ""}</tr>`).join("")}</tbody></table></div>` : '<div class="empty">Belum ada aturan supplier.</div>'}
+      ${adm ? `<div class="formfoot" style="margin-top:10px"><input id="bprSup" list="bprSupList" placeholder="Nama supplier PO (mis. pasar)" style="min-width:260px" autocomplete="off"><datalist id="bprSupList">${(b.suppliers || []).map(x => `<option value="${esc(x)}"></option>`).join("")}</datalist>
+        <select id="bprPt">${opts("Advance")}</select><button class="btn pri" id="bprAdd">+ Tambah aturan</button></div>` : ""}
+      <p class="hint">Perubahan berlaku dalam ±1 menit. Menghapus aturan mengembalikan PO supplier itu ke alur GR biasa (kecuali yang diatur manual per PO).</p></div>`}
+  </section>`;
+}
+async function bprSave(supplier, payType, msg) {
+  try { await S.db.supplierRuleSet(supplier, payType); toast(msg); S.bpr = null; render(); }
+  catch (e) { toast(e.message || String(e)); }
+}
+document.addEventListener("click", e => {
+  const el = e.target.closest && e.target.closest("#bprAdd,[data-bprdel]"); if (!el) return;
+  if (el.id === "bprAdd") { const sup = ($("#bprSup").value || "").trim(); if (!sup) return toast("Isi nama supplier."); return bprSave(sup, $("#bprPt").value, "Aturan " + sup + " tersimpan."); }
+  if (!el.classList.contains("arm")) { el.classList.add("arm"); el.textContent = "Klik lagi"; return; }
+  bprSave(el.dataset.bprdel, "", "Aturan dihapus.");
+});
+document.addEventListener("change", e => { const el = e.target; if (el.dataset && el.dataset.bprpt !== undefined) bprSave(el.dataset.bprpt, el.value, "Aturan tersimpan."); });
 
 /* --- sesi login: auto logout 30 menit, pengecualian per username --- */
 function setSesi() {

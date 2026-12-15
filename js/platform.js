@@ -145,8 +145,8 @@
       tables: [{ t: "cost_recaps", pk: "id", key: "id", branch: true }],
       build: r => one(r.cost_recaps, "id", x => { const targets = {}; for (const [k, c] of Object.entries(RECAP_T)) if (x[c] !== null && x[c] !== undefined) targets[k] = N(x[c]);
         return { branch: x.branch, batch: x.batch, bisnis: x.bisnis || "HG", start: E(x.start_date), porsi: x.total_portions === null ? "" : N(x.total_portions), avgPrice: x.avg_price === null ? "" : N(x.avg_price),
-          foodCost: x.food_cost === null ? "" : N(x.food_cost), gas: x.gas_amount == null ? "" : N(x.gas_amount), targets, updatedAt: x.updated_at }; }),
-      write: (id, d) => { const row = { id, branch: d.branch, batch: d.batch, start_date: d.start || null, total_portions: NN(d.porsi), avg_price: NN(d.avgPrice), food_cost: NN(d.foodCost), gas_amount: NN(d.gas) };
+          foodCost: x.food_cost === null ? "" : N(x.food_cost), gas: x.gas_amount == null ? "" : N(x.gas_amount), gasDaily: x.gas_daily || {}, targets, updatedAt: x.updated_at }; }),
+      write: (id, d) => { const row = { id, branch: d.branch, batch: d.batch, start_date: d.start || null, total_portions: NN(d.porsi), avg_price: NN(d.avgPrice), food_cost: NN(d.foodCost), gas_amount: NN(d.gas), gas_daily: d.gasDaily && Object.keys(d.gasDaily).length ? d.gasDaily : null };
         for (const [k, c] of Object.entries(RECAP_T)) row[c] = NN((d.targets || {})[k]); return upsertOne("cost_recaps", row, "id"); },
       remove: id => delWhere("cost_recaps", "id", id)
     },
@@ -352,6 +352,10 @@
     async poClose(noPo, close, note) { return q(rpcB("hg_po_close", { p_no_po: noPo, p_close: !!close, p_note: note || "" })); },
     async payDecide(rows) { return q(rpcB("hg_pay_decide", { p_rows: rows })); },
     async setArrival(items, payType) { return q(rpcB("hg_set_arrival", { p_items: items, p_pay_type: payType || "Full Payment" })); },
+    async poPayInfo(noPo) { return (await q(rpcB("hg_po_pay_info", { p_no_po: noPo }))) || {}; },
+    async poPaySet(noPo, payType) { return q(rpcB("hg_po_pay_set", { p_no_po: noPo, p_pay_type: payType || "" })); },
+    async supplierRules() { return (await q(rpcB("hg_supplier_rules"))) || { rules: [], suppliers: [] }; },
+    async supplierRuleSet(supplier, payType) { return q(rpcB("hg_supplier_rule_set", { p_supplier: supplier, p_pay_type: payType || "" })); },
     async unconfirmGr(nobuk) { return q(rpcB("hg_unconfirm_gr", { p_nobuk: nobuk })); },
     async whSyncStatus() { return (await q(rpcB("hg_wh_sync_status"))) || {}; },
     async bmapList() { return (await q(sb.from("branch_api_map").select("*").order("api_name"))) || []; },

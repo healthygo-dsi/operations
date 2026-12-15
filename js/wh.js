@@ -4,7 +4,7 @@
  * Dimuat SETELAH app.js, access.js, batch.js, report.js. */
 "use strict";
 
-S.wh = { page: null, key: "", at: 0, loading: false, err: "", st: "Open", stBy: { purchase: "Open", payment: "In Progress" }, q: "", pg: 1, detail: {}, sync: null, draft: {}, status: {}, stAt: 0, conv: {}, convDraft: {}, payDraft: {}, items: {} };
+S.wh = { page: null, key: "", at: 0, loading: false, err: "", st: "Open", stBy: { purchase: "Open", payment: "In Progress" }, q: "", pg: 1, detail: {}, sync: null, draft: {}, status: {}, stAt: 0, conv: {}, convDraft: {}, payDraft: {}, items: {}, pay: {} };
 const WH_FROM = "2026-01-01";   // PO sejak 1 Jan 2026 tampil; sebelum 1 Nov otomatis Closed
 // status PO untuk tombol Bayar: diambil per No PO yang ada di Purchase (cache)
 /* Status PO: Open = belum ada GR · In Progress = sudah ada GR, belum selesai (item belum ber-GR semua, tanggal kedatangan
@@ -50,10 +50,12 @@ setInterval(() => { if (["pembelian", "b_pembelian", "pembayaran", "b_pembayaran
 
 function whSyncLine() {
   const x = S.wh.sync; if (!x || !x.last) return "";
-  const ok = Object.fromEntries((x.last_ok || []).map(r => [r.endpoint, r])), last = Object.fromEntries((x.last || []).map(r => [r.endpoint, r]));
+  const px = curBis() === "BK" ? "BK:" : "", strip = e => px ? (e.startsWith(px) ? e.slice(px.length) : null) : (e.includes(":") ? null : e);
+  const pick = arr => Object.fromEntries((arr || []).map(r => [strip(r.endpoint), r]).filter(([k]) => k));
+  const ok = pick(x.last_ok), last = pick(x.last);
   const t = r => r ? new Date(r.at).toLocaleString("id-ID", { dateStyle: "short", timeStyle: "short" }) : "belum pernah";
   const warn = ["PO", "IN"].map(k => last[k] && !/^OK/.test(last[k].status) ? `${k === "IN" ? "Inbound" : k}: ${last[k].status}` : "").filter(Boolean).join(" · ");
-  return `Sinkron terakhir: PO ${t(ok.PO)} · Inbound ${t(ok.IN)}${x.queue_left ? ` · impor awal tersisa ${x.queue_left} bulan` : ""}${warn ? ` · <span class="neg">${esc(warn)}</span>` : ""}`;
+  return `Sinkron terakhir${px ? " Bekelin" : ""}: PO ${t(ok.PO)} · Inbound ${t(ok.IN)}${x.queue_left ? ` · impor awal tersisa ${x.queue_left} bulan` : ""}${warn ? ` · <span class="neg">${esc(warn)}</span>` : ""}`;
 }
 
 /* ---- panel daftar PO WH (dipakai di Purchase & Payment) ---- */
@@ -94,6 +96,39 @@ async function whOpen(noPo, mode) {
   try { S.wh.detail[noPo] = await S.db.whDetail(noPo); } catch (e) { $("#mBody").innerHTML = `<div class="banner">${esc(e.message || e)}</div>`; return; }
   whRenderModal();
   whLoadItems(noPo);
+  whLoadPay(noPo);
+}
+// jenis pembayaran PO (Advance / Petty Cash Advance / Marketplace = bypass GR)
+const BYPASS_PT = ["Advance", "Petty Cash Advance", "Marketplace"];
+async function whLoadPay(noPo) {
+  if (!S.db.poPayInfo) return;
+  try { S.wh.pay[noPo] = await S.db.poPayInfo(noPo); } catch { S.wh.pay[noPo] = null; }
+  if (whModalOpen() && S.wh.openPo === noPo) whRenderModal();
+}
+function whPayHtml(noPo, mode) {
+  const pi = S.wh.pay[noPo]; if (!pi) return "";
+  const eff = pi.manual || pi.supplier_rule || "Full Payment", adv = BYPASS_PT.includes(eff);
+  const src = pi.manual ? "diatur manual di PO ini" : pi.supplier_rule ? "otomatis dari aturan supplier " + (pi.supplier || "") : "default";
+  const canSet = whCanConfirm() && mode !== "payment" && !pi.paid_gr;
+  let h = `<div class="formfoot" style="margin:10px 0;flex-wrap:wrap"><span class="row" style="gap:6px"><span class="muted">Jenis pembayaran PO</span> <b>${esc(eff)}</b> <span class="hint">(${esc(src)})</span>
+    ${pi.bypass ? '<span class="pill type" title="PO dianggap sudah datang di tanggal PO">Bypass GR</span>' : ""}</span>`;
+  if (canSet) h += `<span class="row" style="gap:6px;margin-left:auto"><label class="muted" for="whPayType">Ubah</label><select id="whPayType">
+      <option value="" ${!pi.manual ? "selected" : ""}>Ikut aturan supplier (${esc(pi.supplier_rule || "Full Payment")})</option>
+      ${PAY_TYPES.map(p => `<option value="${esc(p.key)}" ${pi.manual === p.key ? "selected" : ""}>${esc(p.key)}${BYPASS_PT.includes(p.key) ? " · bypass GR" : ""}</option>`).join("")}</select>
+      <button class="btn sm pri" id="whPaySave">Simpan</button></span>`;
+  h += "</div>";
+  if (pi.bypass) h += '<p class="hint" style="margin-top:-4px">Bypass GR: PO ini dianggap sudah datang di tanggal PO dengan qty dan harga PO, jadi tidak perlu No GR. GR dari Warehouse untuk PO ini diabaikan.</p>';
+  else if (adv && pi.paid_gr) h += '<p class="hint" style="margin-top:-4px">Tidak di-bypass karena GR PO ini sudah ada pembayaran.</p>';
+  else if (adv) h += '<p class="hint" style="margin-top:-4px">Sedang diproses: GR bypass dibuat otomatis dalam ±1 menit.</p>';
+  return h;
+}
+async function whPaySave(btn) {
+  const noPo = S.wh.openPo, v = ($("#whPayType") || {}).value || "";
+  btn.disabled = true; btn.textContent = "Menyimpan…";
+  try { await S.db.poPaySet(noPo, v); toast("Jenis pembayaran PO tersimpan. Data PO diperbarui dalam ±1 menit."); }
+  catch (e) { btn.disabled = false; btn.textContent = "Simpan"; if ($("#fErr")) $("#fErr").textContent = e.message || String(e); else toast(e.message || String(e)); return; }
+  await whLoadPay(noPo);
+  setTimeout(async () => { if (!whModalOpen() || S.wh.openPo !== noPo) return; try { S.wh.detail[noPo] = await S.db.whDetail(noPo); } catch { } whLoad(true); whLoadStatus(true); whLoadItems(noPo); whLoadPay(noPo); }, 70000);
 }
 // status per item PO (qty PO vs GR, dibayar, reject)
 async function whLoadItems(noPo) {
@@ -186,6 +221,7 @@ function whRenderModal() {
     <div><span>Status PO</span>${whPill(status)}</div>
     <div><span>Item ber-GR</span><b>${itemsGr} dari ${poItems.length} item</b></div>
     <div><span>Tanggal kedatangan</span><b>${managed.length ? confirmed + " dari " + managed.length + " GR terisi" : "—"}</b></div></div>`;
+  h += whPayHtml(noPo, mode);
   const itemsSec = `<h3 style="font-size:14px">Item PO <span class="muted" style="font-weight:400">· ${poItems.length} item</span></h3>${whItemsHtml(noPo, d, grQty, key, mode)}`;
   if (mode === "payment" && groups.size) h += whDecideHtml(noPo, [...groups.keys()]);
   if (mode !== "payment") h += itemsSec;
@@ -202,11 +238,12 @@ function whRenderModal() {
       const fotoCell = inv ? grPhotoLinks(inv, []) : '<span class="muted">—</span>';
       const arr = recs.length ? recs[0].arrival || "" : null, paidAny = recs.some(t => paidFor(t.id) > 0);
       const apiRec = (lines.find(g => g.received_at) || {}).received_at;
-      const arrival = arr === null ? '<span class="muted">sebelum 1 Nov</span>'
+      const arrival = isBypass(nobuk) ? `${fmtDate(arr || String(apiRec || "").slice(0, 10))} <span class="pill type" title="PO Advance / Petty Cash / Marketplace: dianggap datang di tanggal PO">Bypass</span>`
+        : arr === null ? '<span class="muted">sebelum 1 Nov</span>'
         : apiRec ? `${fmtDate(arr || String(apiRec).slice(0, 10))} <span class="pill ok" title="Tanggal terima dari sistem Warehouse">API</span>`
         : canConf && (!paidAny || isAdmin()) ? `<input type="date" data-whdate="${esc(nobuk)}" value="${esc(dr.date !== undefined ? dr.date : arr || grDate)}" aria-label="Tanggal kedatangan ${esc(nobuk)}">`
         : arr ? fmtDate(arr) : '<span class="muted">belum diisi</span>';
-      h += `<tr><td style="white-space:nowrap"><b>${esc(nobuk)}</b></td><td style="white-space:nowrap">${grDate ? fmtDate(grDate) : "—"}</td><td style="white-space:nowrap">${arrival}</td><td>${itemsCell}</td><td class="n">${fmt(amt)}</td><td>${fotoCell}</td>`;
+      h += `<tr><td style="white-space:nowrap"><b>${esc(isBypass(nobuk) ? "Bypass GR" : nobuk)}</b></td><td style="white-space:nowrap">${grDate ? fmtDate(grDate) : "—"}</td><td style="white-space:nowrap">${arrival}</td><td>${itemsCell}</td><td class="n">${fmt(amt)}</td><td>${fotoCell}</td>`;
       if (!pd) h += `<td>${arr === null ? '<span class="muted">—</span>' : arr ? '<span class="pill ok">Terisi</span>' : '<span class="pill due">Belum diisi</span>'}</td></tr>`;
       else {
         const unpaid = recs.filter(t => !isPaid(t)), payable = unpaid.filter(t => canPayPO(t));
@@ -383,13 +420,14 @@ async function bmapSave(api, branch) {
 }
 
 document.addEventListener("click", e => {
-  const el = e.target.closest && e.target.closest("[data-whpo],[data-whun],#whReload,[data-bmsave],[data-bmdel],#bmAdd,[data-whpg],#whSaveAll,[data-whlunas],#whLunasAll,[data-whappr],[data-whrej],[data-whunrej],#whApprAll,[data-whfinsave],[data-whcicil],#whClosePo,#whReopen,[data-itrej],[data-itclose],[data-itundo],#whPayAllSet");
+  const el = e.target.closest && e.target.closest("[data-whpo],[data-whun],#whReload,[data-bmsave],[data-bmdel],#bmAdd,[data-whpg],#whSaveAll,[data-whlunas],#whLunasAll,[data-whappr],[data-whrej],[data-whunrej],#whApprAll,[data-whfinsave],[data-whcicil],#whClosePo,#whReopen,[data-itrej],[data-itclose],[data-itundo],#whPayAllSet,#whPaySave");
   if (!el) return;
   if (el.id === "whPayAllSet") { const v = ($("#whPayAll") || {}).value; if (!v) { $("#fErr").textContent = "Pilih tanggal bayar dulu."; return; } if (v < todayStr()) { $("#fErr").textContent = "Tanggal bayar tidak boleh mundur."; return; }
     document.querySelectorAll("#mBody [data-whpaydate]").forEach(i => { i.value = v; (S.wh.payDraft[i.dataset.whpaydate] = S.wh.payDraft[i.dataset.whpaydate] || {}).date = v; const b = document.querySelector(`#mBody [data-whappr="${CSS.escape(i.dataset.whpaydate)}"]`); if (b) b.disabled = false; }); $("#fErr").textContent = ""; return; }
   if (el.dataset.whpg) { S.wh.pg = Math.max(1, +el.dataset.whpg); whLoad(true); return render(); }
   if (el.dataset.whpo) return whOpen(el.dataset.whpo, ["pembayaran", "b_pembayaran"].includes(S.view) ? "payment" : "purchase");
   if (el.id === "whSaveAll") return whSaveAll(el);
+  if (el.id === "whPaySave") return whPaySave(el);
   if (el.dataset.whlunas) return whLunas(el, whRecords(S.wh.openPo, el.dataset.whlunas));
   const recOf = id => S.txns.find(t => t.id === id);
   if (el.dataset.whappr) return whApprove(el, [recOf(el.dataset.whappr)].filter(Boolean));
