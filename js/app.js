@@ -879,11 +879,13 @@ function vDashboard() {
   const pendPg = pgRows("dash_" + S.kind, [S.branch, fBatch, S.byear.dBatch, fCC, fOT].join("|"), pendingAll);
   // selisih nominal yang benar-benar dibayar Finance vs nilai PO (revisi harga supplier)
   const paidBills = bills.filter(isPaid), realPaid = paidBills.reduce((s, x) => s + (x.paidDirect ? num(x.total) : paidFor(x.id)) * share(x), 0);
-  const payDiff = paidBills.reduce((s, x) => s + num(x.total) * share(x), 0) - realPaid;   // sama dengan Selisih invoice: nilai GR lunas − dibayar
+  // nilai yang ditagihkan: nilai GR dikurangi item yang di-reject Finance (bill_amount); selisih = ditagihkan − dibayar
+  const billBase = x => x.bill != null ? num(x.bill) : num(x.total);
+  const payDiff = paidBills.reduce((s, x) => s + billBase(x) * share(x), 0) - realPaid;   // sama dengan Selisih invoice By PO: nilai item lunas − dibayar
   const scopeLbl = scope === "all" ? "semua periode" : fBatch ? "batch " + bFull(fBatch) : monthLabel(period());
   // rincian saat kartu By GR diklik
   S.grDash = { scopeLbl, rows: { total: bills.map(x => [x, num(x.total) * share(x)]), paid: bills.filter(x => paidOf(x) > 0).map(x => [x, paidOf(x) * share(x)]),
-    unpaid: pendingAll.map(x => [x, pend(x)]), selisih: paidBills.map(x => [x, (num(x.total) - (x.paidDirect ? num(x.total) : paidFor(x.id))) * share(x)]).filter(r => round(r[1])) } };
+    unpaid: pendingAll.map(x => [x, pend(x)]), selisih: paidBills.map(x => [x, (billBase(x) - (x.paidDirect ? num(x.total) : paidFor(x.id))) * share(x)]).filter(r => round(r[1])) } };
   const batches = [...new Set(TX().filter(x => x.type === "bill").map(x => x.batch).filter(Boolean))].sort((a, b) => b.localeCompare(a, "id", { numeric: true }));
   const filtLbl = [S.branch || "semua branch", fBatch ? "batch " + bFull(fBatch) : S.byear.dBatch ? "tahun " + S.byear.dBatch : "semua batch", ...(isBulk() ? [fOT ? "tipe " + fOT : "semua tipe order"] : []), fCC ? "cost center " + fCC : "semua cost center", scopeLbl].join(" · ");
   const kpi = kpiCard;
@@ -903,7 +905,7 @@ function vDashboard() {
     ${grCk(kpi("good", "Sudah dibayar", rp(tot.bayar), tot.beli ? Math.round(tot.bayar / tot.beli * 100) + "% dari pembelian" : "—", "ok"), "paid")}
     ${grCk(kpi(round(pendTotal) ? "warn" : "good", "Belum dibayar", rp(pendTotal), pendingAll.length + " PO menunggu Finance", "wait"), "unpaid")}
     ${isBulk() ? kpi(partial.length ? "warn" : "good", "Sedang dicicil", rp(partial.reduce((s, x) => s + outstanding(x), 0)), partial.length ? "Sisa dari " + partial.length + " PO yang sudah dibayar sebagian" : "Tidak ada PO yang dicicil", "late")
-      : grCk(kpi(round(payDiff) ? "warn" : "good", "Selisih invoice", rp(payDiff), paidBills.length ? "nilai GR lunas − dibayar · " + paidBills.length + " PO lunas" : "Belum ada PO lunas", "coin"), "selisih")}
+      : grCk(kpi(round(payDiff) ? "warn" : "good", "Selisih invoice", rp(payDiff), paidBills.length ? "nilai GR lunas (tanpa item reject) − dibayar · " + paidBills.length + " PO lunas" : "Belum ada PO lunas", "coin"), "selisih")}
     </div></div></section>
   ${dashCharts(bills, byBranch, byBatch, tot, scope, share, fBatch)}
   <section class="panel"><header><h2>Belum dibayar</h2><span class="hint">Urut tanggal PO terlama</span></header>
