@@ -1863,3 +1863,11 @@ window.addEventListener("hashchange", route);
 let started = false;
 const start = () => { if (!started) { started = true; init(); } };
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
+
+/* menu laci di HP */
+document.addEventListener("click", e => {
+  const t = e.target.closest && e.target.closest("#navToggle");
+  if (t) { const open = document.body.classList.toggle("navopen"); t.setAttribute("aria-expanded", String(open)); return; }
+  if (e.target.closest && e.target.closest("#nav a[href]")) { document.body.classList.remove("navopen"); const b = $("#navToggle"); if (b) b.setAttribute("aria-expanded", "false"); }
+});
+window.addEventListener("hashchange", () => document.body.classList.remove("navopen"));

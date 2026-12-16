@@ -338,3 +338,44 @@ body[data-view="setting"] #view .tw{max-height:calc(100vh - 230px);overflow:auto
 body[data-view="setting"] #view .tw thead th{position:sticky;top:0;z-index:2;background:var(--paper);box-shadow:inset 0 -1px 0 var(--line)}
 /* Sesi Login: isi ke bawah 25 baris lalu ke kanan */
 .ses-grid{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(240px,1fr);gap:6px 24px;overflow-x:auto;padding-bottom:6px}
+
+/* ---- tampilan HP: bar atas ringkas + menu laci ---- */
+.navtoggle{display:none}
+@media (max-width:760px){
+  .side{position:sticky;top:0;z-index:40;height:56px;flex-direction:row;align-items:center;justify-content:space-between;gap:10px;padding:0 12px 0 16px;overflow:visible;box-shadow:0 2px 10px -4px rgba(0,0,0,.35)}
+  .brand{padding:0}
+  .brand-logo{width:64px;margin:0}
+  .navtoggle{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 14px;border:1px solid rgba(255,255,255,.28);border-radius:10px;background:rgba(255,255,255,.1);color:#fff;font:600 14px inherit;cursor:pointer}
+  .navtoggle svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round}
+  #nav{display:none;position:fixed;top:56px;left:0;right:0;bottom:0;z-index:39;flex-direction:column;gap:2px;padding:12px 14px 32px;overflow-y:auto;background:linear-gradient(180deg,var(--side2),var(--side))}
+  body.navopen #nav{display:flex}
+  body.navopen{overflow:hidden}
+  body.navopen #nav{padding-bottom:150px}
+  body.navopen .side .foot{display:block;position:fixed;left:14px;right:14px;bottom:14px;z-index:41;background:rgba(0,0,0,.25)}
+  #nav a{padding:12px 14px;white-space:normal;font-size:15px}
+  .navgrp{padding:12px 14px;font-size:15px}
+  .top{padding:12px 14px;gap:8px 10px;position:static}
+  .top h1{flex:1 0 100%;margin:0;font-size:22px}
+  .top .status{flex:1 0 100%;order:5}
+  .top .period{flex:1 1 calc(50% - 10px);min-width:0;flex-direction:column;align-items:stretch;gap:3px;font-size:12px}
+  .top .period select,.top .period input{width:100%;min-width:0;height:40px}
+  .top .hd-tvtop{display:none}
+  #view{padding:14px 12px 48px}
+  .hd-top{padding:12px;gap:10px}
+  .hd-top .hd-tabs{width:100%}.hd-top .hd-tabs button{flex:1}
+  .hd-top .hd-filters{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%}
+  .hd-top .hd-filters>.row{display:flex;flex-direction:column;align-items:stretch;gap:3px!important;min-width:0}
+  .hd-top .hd-filters>.row label{font-size:12px}
+  .hd-top .hd-filters select,.hd-top .hd-filters input{width:100%;min-width:0;height:40px}
+  .hd-top .hd-filters>.row:first-child{grid-column:1/-1;display:grid;grid-template-columns:64px 1fr;align-items:center;gap:8px 10px!important}
+  .hd-top .hd-filters>.row:first-child label{margin-left:0!important;font-size:13px}
+  .hd-top .hd-filters>.row:first-child>select:not(:nth-child(2)):not([id$="Y"]):only-of-type{grid-column:2}
+  .hd-top .hd-filters>.row:first-child>#hMonth{grid-column:2}
+  /* panel filter umum (label + pilihan): 2 kolom, label di atas */
+  .panel>.body.row{display:grid!important;grid-template-columns:1fr 1fr;gap:10px!important;align-items:end}
+  .panel>.body.row>.row{display:flex;flex-direction:column;align-items:stretch;gap:3px!important;min-width:0}
+  .panel>.body.row>.row>label{font-size:12px;margin-left:0!important}
+  .panel>.body.row>.row>select,.panel>.body.row>.row>input{width:100%!important;min-width:0!important;height:40px}
+  .panel>.body.row>.row:has(>select~label){grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto auto;grid-auto-flow:column;column-gap:10px}
+  .panel>.body.row>.row:has(>input[type=search]){grid-column:1/-1}
+}
