@@ -801,6 +801,25 @@ function poMoneyPanel(kind, from, to, batch) {
       ${ck(kpiCard("warn", "Unpaid", rp(M.unpaid), "belum dibayar" + p(M.unpaid), "wait"), "unpaid")}${ck(kpiCard("bad", "Reject", rp(M.reject), "ditolak / batal / qty kurang" + p(M.reject), "late"), "reject")}
       ${ck(kpiCard("", "Selisih invoice", rp(M.selisih), "nilai PO item lunas − dibayar", "coin"), "selisih")}</div></div></section>`;
 }
+// kartu By GR: klik -> rincian per GR (dihitung di browser dari data Purchase)
+const grCk = (html, b) => html.replace('<div class="kpi ', `<div role="button" tabindex="0" title="Klik untuk rincian per GR" data-grb="${b}" class="kpi click `);
+const GR_LABEL = { total: "Total pembelian", paid: "Sudah dibayar", unpaid: "Belum dibayar", selisih: "Selisih invoice" };
+function grOpen(bucket, q = "") {
+  const g = S.grDash; if (!g) return;
+  S.grList = { bucket };
+  const all = (g.rows[bucket] || []).slice().sort((a, b) => (b[0].date || "").localeCompare(a[0].date || "")), ql = q.toLowerCase();
+  const rows = ql ? all.filter(([x]) => [x.whPo, x.whGr, x.no, x.branch, who_(x)].join(" ").toLowerCase().includes(ql)) : all;
+  const sum = rows.reduce((s, r) => s + r[1], 0), shown = rows.slice(0, 300);
+  const body = `<div class="row" style="gap:10px;flex-wrap:wrap;margin-bottom:10px"><span class="hint">${fmt(rows.length)} GR · ${rp(sum)} · ${esc(g.scopeLbl)}${S.branch ? " · " + esc(S.branch) : ""}</span>
+      <span style="flex:1"></span><input type="search" id="grQ" placeholder="Cari No PO / No GR / supplier" value="${esc(q)}" style="max-width:260px"></div>
+    ${shown.length ? `<div class="tw"><table><thead><tr><th>Tgl datang</th><th>No PO</th><th>No GR</th><th>Branch</th><th>Batch</th><th>Supplier</th><th class="n">Nilai GR (Rp)</th>${bucket !== "total" ? `<th class="n">${GR_LABEL[bucket]} (Rp)</th>` : ""}</tr></thead><tbody>
+      ${shown.map(([x, v]) => `<tr class="click" ${x.whPo ? `data-pmpo="${esc(x.whPo)}" role="button" tabindex="0" title="Buka PO"` : ""}><td>${fmtDate(x.date)}</td><td style="white-space:nowrap">${esc(poNo(x))}</td><td style="white-space:nowrap">${esc(grNo(x))}</td><td>${esc(x.branch || "—")}</td><td>${esc(bFull(x.batch) || x.batch || "—")}</td><td>${esc(who_(x))}</td><td class="n">${fmt(round(num(x.total)))}</td>${bucket !== "total" ? `<td class="n"><b>${fmt(round(v))}</b></td>` : ""}</tr>`).join("")}</tbody></table></div>
+      ${rows.length > shown.length ? `<p class="hint">Menampilkan 300 dari ${fmt(rows.length)} GR; pakai kotak cari untuk mempersempit.</p>` : ""}` : '<div class="empty">Tidak ada GR.</div>'}`;
+  if (!$("#grQ")) openModal(GR_LABEL[bucket] + " · rincian per GR", body); else { $("#mBody").innerHTML = body; const i = $("#grQ"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }
+}
+document.addEventListener("click", e => { const c = e.target.closest && e.target.closest("[data-grb]"); if (c) grOpen(c.dataset.grb); });
+document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches && e.target.matches("[data-grb]")) e.target.click(); });
+document.addEventListener("input", e => { if (e.target.id !== "grQ" || !S.grList) return; clearTimeout(S.grT); const v = e.target.value; S.grT = setTimeout(() => grOpen(S.grList.bucket, v), 250); });
 // rincian per PO saat kartu nilai PO diklik
 const PM_LABEL = { total: "Total nilai PO", paid: "Paid", unpaid: "Unpaid", reject: "Reject", selisih: "Selisih invoice" };
 async function pmOpen(bucket, ctx, page = 1, q = "") {
@@ -831,7 +850,8 @@ window.addEventListener("hashchange", () => { S.pmon = {}; if (S.hmon) S.hmon.ke
 function vDashboard() {
   const scope = S.dScope || "period"; const [f, t] = monthRange(period());
   const fBatch = S.dBatch || "", fCC = S.dCC || "", fOT = isBulk() ? S.dOT || "" : "";
-  const inScope = x => scope === "all" || (x.date >= f && x.date <= t);
+  // filter batch: semua barang datang untuk batch itu, apa pun tanggalnya (sama dengan By PO)
+  const inScope = x => scope === "all" || !!fBatch || (x.date >= f && x.date <= t);
   // porsi PO yang masuk filter cost center (PO bisa berisi COGS dan Supplies sekaligus)
   const share = x => { if (!fCC) return 1; const tot = num(x.total); if (!tot) return 0; const a = (x.items || []).filter(i => (i.cat || "") === fCC).reduce((s, i) => s + num(i.amount), 0); return a / tot; };
   const ccAmt = (x, cc) => (x.items || []).filter(i => (i.cat || "") === cc).reduce((s, i) => s + num(i.amount), 0);
@@ -860,7 +880,10 @@ function vDashboard() {
   // selisih nominal yang benar-benar dibayar Finance vs nilai PO (revisi harga supplier)
   const paidBills = bills.filter(isPaid), realPaid = paidBills.reduce((s, x) => s + (x.paidDirect ? num(x.total) : paidFor(x.id)) * share(x), 0);
   const payDiff = paidBills.reduce((s, x) => s + num(x.total) * share(x), 0) - realPaid;   // sama dengan Selisih invoice: nilai GR lunas − dibayar
-  const scopeLbl = scope === "all" ? "semua periode" : monthLabel(period());
+  const scopeLbl = scope === "all" ? "semua periode" : fBatch ? "batch " + bFull(fBatch) : monthLabel(period());
+  // rincian saat kartu By GR diklik
+  S.grDash = { scopeLbl, rows: { total: bills.map(x => [x, num(x.total) * share(x)]), paid: bills.filter(x => paidOf(x) > 0).map(x => [x, paidOf(x) * share(x)]),
+    unpaid: pendingAll.map(x => [x, pend(x)]), selisih: paidBills.map(x => [x, (num(x.total) - (x.paidDirect ? num(x.total) : paidFor(x.id))) * share(x)]).filter(r => round(r[1])) } };
   const batches = [...new Set(TX().filter(x => x.type === "bill").map(x => x.batch).filter(Boolean))].sort((a, b) => b.localeCompare(a, "id", { numeric: true }));
   const filtLbl = [S.branch || "semua branch", fBatch ? "batch " + bFull(fBatch) : S.byear.dBatch ? "tahun " + S.byear.dBatch : "semua batch", ...(isBulk() ? [fOT ? "tipe " + fOT : "semua tipe order"] : []), fCC ? "cost center " + fCC : "semua cost center", scopeLbl].join(" · ");
   const kpi = kpiCard;
@@ -874,14 +897,14 @@ function vDashboard() {
       <span class="row" style="gap:6px"><label for="dScope" class="muted">Cakupan</label><select id="dScope">${opt("period", "Periode terpilih (" + monthLabel(period()) + ")", scope)}${opt("all", "Semua periode", scope)}</select></span>
       ${(seesAll() && S.branch) || fBatch || S.byear.dBatch || fCC || fOT || scope !== "period" ? '<button class="btn sm" id="dReset">Reset filter</button>' : ""}
     </div><div class="body hint" style="padding-top:0">Menampilkan: ${esc(filtLbl)}. By PO = semua PO berdasarkan tanggal PO (termasuk barang yang belum datang); By GR = hanya barang yang sudah datang, berdasarkan tanggal kedatangan.${fCC ? " Dengan filter cost center, nilai PO campuran dihitung sesuai porsi item " + esc(fCC) + "-nya." : ""}</div></section>${poMoneyPanel(isBulk() ? "bulk" : "single", scope === "all" ? "2026-11-01" : (f < "2026-11-01" ? "2026-11-01" : f), scope === "all" ? null : t, fBatch)}
-  <section class="panel" style="margin-bottom:0"><header><h2>By GR · Pembelian ${isBulk() ? "Bulk" : "Regular"}</h2><span class="hint">Hanya barang yang sudah datang (GR), berdasarkan tanggal kedatangan. Tabel & grafik di bawah memakai dasar ini.</span></header></section>
-  <section class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))">
-    ${kpi("", "Total pembelian", rp(tot.beli), tot.po + " PO · " + esc(scopeLbl), "buy")}
-    ${kpi("good", "Sudah dibayar", rp(tot.bayar), tot.beli ? Math.round(tot.bayar / tot.beli * 100) + "% dari pembelian" : "—", "ok")}
-    ${kpi(round(pendTotal) ? "warn" : "good", "Belum dibayar", rp(pendTotal), pendingAll.length + " PO menunggu Finance", "wait")}
+  <section class="panel"><header><h2>By GR · Pembelian ${isBulk() ? "Bulk" : "Regular"}</h2><span class="hint">${fmt(tot.po)} PO · ${esc(scopeLbl)}${S.branch ? " · " + esc(S.branch) : ""}. Hanya barang yang sudah datang (GR), berdasarkan tanggal kedatangan. Tabel & grafik di bawah memakai dasar ini.</span></header>
+    <div class="body"><div class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+    ${grCk(kpi("", "Total pembelian", rp(tot.beli), tot.po + " PO · " + esc(scopeLbl), "buy"), "total")}
+    ${grCk(kpi("good", "Sudah dibayar", rp(tot.bayar), tot.beli ? Math.round(tot.bayar / tot.beli * 100) + "% dari pembelian" : "—", "ok"), "paid")}
+    ${grCk(kpi(round(pendTotal) ? "warn" : "good", "Belum dibayar", rp(pendTotal), pendingAll.length + " PO menunggu Finance", "wait"), "unpaid")}
     ${isBulk() ? kpi(partial.length ? "warn" : "good", "Sedang dicicil", rp(partial.reduce((s, x) => s + outstanding(x), 0)), partial.length ? "Sisa dari " + partial.length + " PO yang sudah dibayar sebagian" : "Tidak ada PO yang dicicil", "late")
-      : kpi(round(payDiff) ? "warn" : "good", "Selisih invoice", rp(payDiff), paidBills.length ? "nilai GR lunas − dibayar · " + paidBills.length + " PO lunas" : "Belum ada PO lunas", "coin")}
-  </section>
+      : grCk(kpi(round(payDiff) ? "warn" : "good", "Selisih invoice", rp(payDiff), paidBills.length ? "nilai GR lunas − dibayar · " + paidBills.length + " PO lunas" : "Belum ada PO lunas", "coin"), "selisih")}
+    </div></div></section>
   ${dashCharts(bills, byBranch, byBatch, tot, scope, share, fBatch)}
   <section class="panel"><header><h2>Belum dibayar</h2><span class="hint">Urut tanggal PO terlama</span></header>
     ${pendingAll.length ? `<div class="tw"><table><thead><tr><th>Tanggal PO</th><th>Status</th><th>Branch</th><th>Batch</th><th>No PO</th><th>No GR</th><th>Supplier</th><th>Jenis pembayaran</th><th>${isBulk() ? "Tipe order" : "Cost center"}</th><th class="n">Total PO (Rp)</th>${isBulk() ? '<th class="n">Dibayar (Rp)</th>' : ""}<th class="n">Sisa${fCC ? " porsi " + esc(fCC) : ""} (Rp)</th><th></th></tr></thead><tbody>${pendPg.rows.map(x => `<tr class="click" data-txn="${x.id}"><td>${fmtDate(x.date)}</td><td>${statusPill(x)}</td><td>${esc(x.branch || "—")}</td><td>${esc(bFull(x.batch) || "—")}</td><td style="white-space:nowrap">${esc(poNo(x))}</td><td style="white-space:nowrap">${esc(grNo(x))}</td><td>${esc(who_(x))}</td><td>${esc(x.payType || "Full Payment")}</td><td>${esc(isBulk() ? x.orderType || "Bahan Baku" : [...new Set((x.items || []).map(i => i.cat).filter(Boolean))].join(", ") || "—")}</td><td class="n">${fmt(x.total)}</td>${isBulk() ? `<td class="n">${paidFor(x.id) ? fmt(paidFor(x.id)) : "—"}</td>` : ""}<td class="n"><b>${fmt(pend(x))}</b>${fCC && share(x) < 1 ? `<div class="muted" style="font-size:12px">sisa PO ${fmt(outstanding(x))}</div>` : ""}</td><td>${canPayPO(x) ? `<button class="btn sm pri" data-pay="${x.id}">${x.whGr ? "Buka di Payment" : "Bayar"}</button>` : ""}</td></tr>`).join("")}<tr class="tot"><td colspan="${isBulk() ? 11 : 10}">Total belum dibayar (${pendingAll.length} PO)</td><td class="n">${fmt(pendTotal)}</td><td></td></tr></tbody></table></div>${pendPg.pager}` : '<div class="empty">Tidak ada pending pembayaran untuk filter ini.</div>'}
