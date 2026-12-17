@@ -535,10 +535,17 @@ function rcBoxOf(branch, batch) {
 // Food Cost (Auto): Out − Return batch ini dari kartu stok (stock_ledger, nilai = qty × harga rata-rata), per kategori.
 // Waste tidak ditambahkan: di kartu stok waste tidak mengurangi saldo gudang (barangnya sudah tercatat di Out), jadi hanya ditampilkan sebagai info.
 S.rcFc = {};
-function rcFoodAuto(branch, batch) {
-  const loc = locOf(branch), k = loc + "|" + batch;
+function rcFoodAuto(branch, batch, bis = curBis()) {
+  const loc = locOf(branch, bis), k = loc + "|" + batch;
   if (!S.rcFc[k] && S.db && S.db.stockItems) { S.rcFc[k] = { loading: true }; S.db.stockItems(loc, batch).then(rows => { S.rcFc[k] = { data: rows || [] }; render(); }).catch(e => { S.rcFc[k] = { err: e.message || String(e) }; render(); }); }
   return S.rcFc[k] || { err: "Penyimpanan data tidak tersedia." };
+}
+// Food Cost Auto per kolom Cost Recap dari kartu stok: Out − Return per item (packaging & non food tidak dihitung, gas di luar stok)
+function rcFoodCols(fc) {
+  const auto = Object.fromEntries(RC_COLS.map(c => [c, 0])), waste = { ...auto }; let unp = 0;
+  (fc && fc.data || []).forEach(r => { if (r.grp === "Packaging") return; const col = rcCol(catOf({ name: r.item, kategori: r.category })); if (col === null) return;
+    auto[col] += num(r.out_a) - num(r.ret_a); waste[col] += num(r.ws_a); unp += num(r.unp); });
+  return { auto, waste, unp };
 }
 const rcRevSet = v => !!v && v.v !== "" && v.v !== undefined && v.v !== null;
 const rcWhen = t => new Date(t).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" });
@@ -588,9 +595,7 @@ function rcData(inp) {
   (stk ? stk.items : []).forEach(i => { const col = rcCol(catOf(i)); if (col === null) return; const p = num(i.price); if (i.curQty !== "" && i.curQty !== undefined) { sisa[col] += num(i.curQty) * p; hasSisa = true; } if (i.usedQty !== "" && i.usedQty !== undefined) pakaiStok.v += num(i.usedQty) * p; });
   const sum = o => RC_COLS.reduce((s, c) => s + o[c], 0);
   // Food Cost: Auto (sistem) → Revisi manual per kategori (opsional) → Final = revisi bila diisi, selain itu auto
-  const fc = rcFoodAuto(branch, batch), foodAuto = z(), waste = z(); let fcUnp = 0;
-  (fc.data || []).forEach(r => { if (r.grp === "Packaging") return; const col = rcCol(catOf({ name: r.item, kategori: r.category })); if (col === null) return;
-    foodAuto[col] += num(r.out_a) - num(r.ret_a); waste[col] += num(r.ws_a); fcUnp += num(r.unp); });
+  const fc = rcFoodAuto(branch, batch), { auto: foodAuto, waste, unp: fcUnp } = rcFoodCols(fc);
   foodAuto[GAS] += total[GAS];   // Gas LPG/Alam tidak tercatat di stok: dianggap habis dipakai di batch yang sama
   const rev = inp.foodRev || {}, foodFinal = Object.fromEntries(RC_COLS.map(c => [c, rcRevSet(rev[c]) ? num(rev[c].v) : foodAuto[c]]));
   const seharusnyaC = Object.fromEntries(RC_COLS.map(c => [c, awal[c] + total[c] - foodFinal[c]])), varianceC = Object.fromEntries(RC_COLS.map(c => [c, seharusnyaC[c] - sisa[c]]));
