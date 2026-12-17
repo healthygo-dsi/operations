@@ -519,11 +519,11 @@ function rcInputs(branch, batch, bis = curBis()) {
   const id = stkId(branch, batch, S.kind, bis);
   if (S.rcDraft[id]) return S.rcDraft[id];
   const saved = S.recap[id];
-  if (saved) return { id, branch, batch, start: saved.start || "", porsi: saved.porsi ?? "", avgPrice: saved.avgPrice ?? "", foodCost: saved.foodCost ?? "", gas: saved.gas ?? "", gasDaily: { ...(saved.gasDaily || {}) }, targets: { ...(saved.targets || {}) }, dirty: false };
+  if (saved) return { id, branch, batch, start: saved.start || "", porsi: saved.porsi ?? "", avgPrice: saved.avgPrice ?? "", foodCost: saved.foodCost ?? "", gas: saved.gas ?? "", gasDaily: { ...(saved.gasDaily || {}) }, foodRev: JSON.parse(JSON.stringify(saved.foodRev || {})), targets: { ...(saved.targets || {}) }, dirty: false };
   // belum ada: ambil target & avg price dari recap terakhir branch ini
   const last = Object.values(S.recap).filter(r => r.branch === branch && (r.bisnis || "HG") === (bis === "ALL" ? "HG" : bis) && batchNo(r.batch) < batchNo(batch)).sort((a, b) => batchNo(b.batch) - batchNo(a.batch))[0];
   const first = S.txns.filter(t => t.type === "bill" && kindOf(t) === "single" && t.branch === branch && t.batch === batch).map(t => t.date).sort()[0] || "";
-  return { id, branch, batch, start: first, porsi: "", avgPrice: last ? last.avgPrice ?? "" : "", foodCost: "", gas: "", gasDaily: {}, targets: last ? { ...(last.targets || {}) } : {}, dirty: false, fromBatch: last ? last.batch : "" };
+  return { id, branch, batch, start: first, porsi: "", avgPrice: last ? last.avgPrice ?? "" : "", foodCost: "", gas: "", gasDaily: {}, foodRev: {}, targets: last ? { ...(last.targets || {}) } : {}, dirty: false, fromBatch: last ? last.batch : "" };
 }
 // jumlah box (bisnis HG) per branch & batch dari tabel box_qty (sinkron spreadsheet Box)
 S.rcBox = {};
@@ -532,6 +532,16 @@ function rcBoxOf(branch, batch) {
   if (!S.rcBox[k]) { S.rcBox[k] = { loading: true }; if (S.db && S.db.boxBatch) S.db.boxBatch(k).then(m => { S.rcBox[k] = { data: m || {} }; render(); }).catch(() => { S.rcBox[k] = { data: {} }; }); }
   return S.rcBox[k].data ? num(S.rcBox[k].data[batch] || 0) : null;
 }
+// Food Cost (Auto): Out − Return batch ini dari kartu stok (stock_ledger, nilai = qty × harga rata-rata), per kategori.
+// Waste tidak ditambahkan: di kartu stok waste tidak mengurangi saldo gudang (barangnya sudah tercatat di Out), jadi hanya ditampilkan sebagai info.
+S.rcFc = {};
+function rcFoodAuto(branch, batch) {
+  const loc = locOf(branch), k = loc + "|" + batch;
+  if (!S.rcFc[k] && S.db && S.db.stockItems) { S.rcFc[k] = { loading: true }; S.db.stockItems(loc, batch).then(rows => { S.rcFc[k] = { data: rows || [] }; render(); }).catch(e => { S.rcFc[k] = { err: e.message || String(e) }; render(); }); }
+  return S.rcFc[k] || { err: "Penyimpanan data tidak tersedia." };
+}
+const rcRevSet = v => !!v && v.v !== "" && v.v !== undefined && v.v !== null;
+const rcWhen = t => new Date(t).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" });
 function rcData(inp) {
   const { branch, batch } = inp; const z = () => Object.fromEntries(RC_COLS.map(c => [c, 0]));
   // direct cost: GR Warehouse dihitung setelah tanggal kedatangan diisi purchasing
@@ -577,10 +587,17 @@ function rcData(inp) {
   stkAwalItems(branch, batch).items.forEach(i => { const col = rcCol(catOf(i)); if (col === null) return; if (i.qty) { awal[col] += i.qty * i.price; hasAwal = true; } });
   (stk ? stk.items : []).forEach(i => { const col = rcCol(catOf(i)); if (col === null) return; const p = num(i.price); if (i.curQty !== "" && i.curQty !== undefined) { sisa[col] += num(i.curQty) * p; hasSisa = true; } if (i.usedQty !== "" && i.usedQty !== undefined) pakaiStok.v += num(i.usedQty) * p; });
   const sum = o => RC_COLS.reduce((s, c) => s + o[c], 0);
-  const porsi = rcBoxOf(inp.branch, inp.batch) ?? 0, avg = num(inp.avgPrice), food = num(inp.foodCost);
+  // Food Cost: Auto (sistem) → Revisi manual per kategori (opsional) → Final = revisi bila diisi, selain itu auto
+  const fc = rcFoodAuto(branch, batch), foodAuto = z(), waste = z(); let fcUnp = 0;
+  (fc.data || []).forEach(r => { if (r.grp === "Packaging") return; const col = rcCol(catOf({ name: r.item, kategori: r.category })); if (col === null) return;
+    foodAuto[col] += num(r.out_a) - num(r.ret_a); waste[col] += num(r.ws_a); fcUnp += num(r.unp); });
+  foodAuto[GAS] += total[GAS];   // Gas LPG/Alam tidak tercatat di stok: dianggap habis dipakai di batch yang sama
+  const rev = inp.foodRev || {}, foodFinal = Object.fromEntries(RC_COLS.map(c => [c, rcRevSet(rev[c]) ? num(rev[c].v) : foodAuto[c]]));
+  const seharusnyaC = Object.fromEntries(RC_COLS.map(c => [c, awal[c] + total[c] - foodFinal[c]])), varianceC = Object.fromEntries(RC_COLS.map(c => [c, seharusnyaC[c] - sisa[c]]));
+  const porsi = rcBoxOf(inp.branch, inp.batch) ?? 0, avg = num(inp.avgPrice), food = sum(foodFinal);
   const tAwal = sum(awal), tSisa = sum(sisa);
   const seharusnya = tAwal + direct - food;
-  return { gasManual, gasLegacy, bills, start, days: [...rows.values()].sort((a, b) => a.date.localeCompare(b.date)), other, total, direct, indirect, dPaid, dUnpaid, ind, indUnpaid, awal, sisa, tAwal, tSisa, hasAwal, hasSisa, stk, pakaiStok: pakaiStok.v, porsi, avg, food, seharusnya, variance: seharusnya - tSisa, income: porsi * avg, costTotal: direct + indirect };
+  return { fc, foodAuto, foodFinal, foodAutoT: sum(foodAuto), waste, wasteT: sum(waste), fcUnp, rev, seharusnyaC, varianceC, gasManual, gasLegacy, bills, start, days: [...rows.values()].sort((a, b) => a.date.localeCompare(b.date)), other, total, direct, indirect, dPaid, dUnpaid, ind, indUnpaid, awal, sisa, tAwal, tSisa, hasAwal, hasSisa, stk, pakaiStok: pakaiStok.v, porsi, avg, food, seharusnya, variance: seharusnya - tSisa, income: porsi * avg, costTotal: direct + indirect };
 }
 function vRecap() {
   if (!BATCHES.includes(S.stkBatch)) S.stkBatch = defaultBatch(BATCHES.slice().reverse());
@@ -652,14 +669,17 @@ function renderRecap() {
       <tr><td>Stock batch sebelumnya (Rp)</td>${cells(d.awal)}<td class="n"><b>${fmt(d.tAwal)}</b></td><td class="hint">Menu <a href="#stokawal">Stock Awal</a> (Tim Audit)</td></tr>
       <tr><td>Purchase Cost</td>${cells(d.total)}<td class="n"><b>${fmt(d.direct)}</b></td><td class="hint">PO batch ini</td></tr>
       <tr><td>Purchase cost/box</td>${RC_COLS.map(c => `<td class="n">${fmt(per(d.total[c]))}</td>`).join("")}<td class="n">${fmt(per(d.direct))}</td><td></td></tr>
-      <tr class="inrow"><td>Food Cost <span class="tag">isi</span></td><td colspan="${RC_COLS.length}">${numIn("foodCost", inp.foodCost, "Food cost", 160)} <span class="hint">${d.pakaiStok ? "Nilai pemakaian dari menu stok: " + rp(d.pakaiStok) + ". " : ""}Diisi Tim WH.</span></td><td class="n"><b>${fmt(d.food)}</b></td><td class="hint">Tim WH</td></tr>
-      <tr><td>Actual cost/box</td><td colspan="${RC_COLS.length}" class="hint">Food cost ÷ total porsi</td><td class="n">${fmt(per(d.food))}</td><td></td></tr>
-      <tr><td>% Cost</td><td colspan="${RC_COLS.length}" class="hint">Actual cost/box ÷ avg price</td><td class="n">${pct(per(d.food), d.avg)}</td><td></td></tr>
-      <tr class="sec"><td>Sisa stock seharusnya</td><td colspan="${RC_COLS.length}" class="hint">Stock sebelumnya + purchase − food cost</td><td class="n"><b>${fmt(d.seharusnya)}</b></td><td class="hint">${pct(d.seharusnya, d.tAwal + d.direct)} dari stok tersedia</td></tr>
+      <tr><td>Food Cost (Auto)</td>${RC_COLS.map(c => `<td class="n">${d.fc.data ? fmt(d.foodAuto[c]) : "…"}</td>`).join("")}<td class="n"><b>${d.fc.data ? fmt(d.foodAutoT) : "…"}</b></td><td class="hint">${d.fc.err ? `<span class="err">Gagal memuat: ${esc(d.fc.err)}</span> ` : d.fc.loading ? "Memuat… " : ""}Out − Return batch ini (sheet WH) <button class="btn sm" id="rcFcReload" title="Muat ulang Food Cost Auto">Muat ulang</button></td></tr>
+      <tr class="inrow"><td>Revisi Food Cost (Manual) <span class="tag">isi</span></td>${RC_COLS.map(c => { const r = d.rev[c]; return `<td class="n"${rcRevSet(r) && r.by ? ` title="${esc("Diisi " + r.by + (r.at ? ", " + rcWhen(r.at) : ""))}"` : ""}>${numIn("fr:" + c, rcRevSet(r) ? r.v : "", "Revisi food cost " + c, 100)}</td>`; }).join("")}<td class="n">${RC_COLS.some(c => rcRevSet(d.rev[c])) ? fmt(RC_COLS.reduce((s, c) => s + (rcRevSet(d.rev[c]) ? num(d.rev[c].v) : 0), 0)) : ""}</td><td class="hint">${(() => { const last = RC_COLS.map(c => d.rev[c]).filter(rcRevSet).sort((a, b) => String(b.at || "").localeCompare(String(a.at || "")))[0]; return last ? "Tim WH · terakhir " + esc(last.by || "?") + (last.at ? ", " + rcWhen(last.at) : "") : "Tim WH · kosongkan untuk pakai angka auto"; })()}</td></tr>
+      <tr class="sec"><td>Food Cost Final</td>${RC_COLS.map(c => `<td class="n">${rcRevSet(d.rev[c]) ? `<b title="Pakai revisi manual">${fmt(d.foodFinal[c])}</b>` : fmt(d.foodFinal[c])}</td>`).join("")}<td class="n"><b>${fmt(d.food)}</b></td><td class="hint">Revisi bila diisi, selain itu auto</td></tr>
+      <tr><td>Food Cost/box</td>${RC_COLS.map(c => `<td class="n">${fmt(per(d.foodFinal[c]))}</td>`).join("")}<td class="n">${fmt(per(d.food))}</td><td class="hint">Food cost final ÷ total porsi</td></tr>
+      <tr class="sec"><td>Sisa stock seharusnya</td>${RC_COLS.map(c => `<td class="n">${neg(d.seharusnyaC[c])}</td>`).join("")}<td class="n"><b>${neg(d.seharusnya)}</b></td><td class="hint">Stock sebelumnya + purchase − food cost final · ${pct(d.seharusnya, d.tAwal + d.direct)} dari stok tersedia</td></tr>
       <tr><td>Sisa stock batch berjalan (Rp)</td>${cells(d.sisa)}<td class="n"><b>${fmt(d.tSisa)}</b></td><td class="hint">Menu <a href="#stokberjalan">Stock Akhir</a> (Tim Audit)</td></tr>
       <tr><td>Sisa stock batch berjalan (per box)</td>${RC_COLS.map(c => `<td class="n">${fmt(per(d.sisa[c]))}</td>`).join("")}<td class="n">${fmt(per(d.tSisa))}</td><td></td></tr>
-      <tr class="tot"><td>Variance</td><td colspan="${RC_COLS.length}" class="hint">Sisa seharusnya − sisa berjalan</td><td class="n">${neg(d.variance)}</td><td>${pct(d.variance, d.food)} dari food cost</td></tr>
+      <tr class="tot"><td>Variance</td>${RC_COLS.map(c => `<td class="n">${neg(d.varianceC[c])}</td>`).join("")}<td class="n">${neg(d.variance)}</td><td>Sisa seharusnya − sisa berjalan · ${pct(d.variance, d.food)} dari food cost</td></tr>
+      <tr><td>% Cost</td><td colspan="${RC_COLS.length}" class="hint">Food cost/box ÷ avg price</td><td class="n">${pct(per(d.food), d.avg)}</td><td></td></tr>
     </tbody></table></div>
+    ${d.wasteT || d.fcUnp ? `<p class="hint" style="padding:0 18px">${d.wasteT ? "Waste batch ini " + rp(d.wasteT) + " sudah termasuk di Out, jadi tidak ditambahkan lagi. " : ""}${d.fcUnp ? fmt(d.fcUnp) + " baris stok belum punya harga, jadi Food Cost Auto bisa lebih rendah dari seharusnya." : ""}</p>` : ""}
     ${!d.hasAwal || !d.hasSisa ? `<p class="hint" style="padding:0 18px">${!d.hasAwal ? "Stok sebelumnya untuk " + esc(S.branch) + " " + esc(S.stkBatch) + " belum diisi. " : ""}${!d.hasSisa ? "Sisa stok berjalan belum diisi." : ""}</p>` : ""}
   </section>
 
@@ -684,7 +704,7 @@ async function saveRecap(btn) {
   const nz = v => v === "" || v === undefined ? "" : num(v);
   btn.disabled = true; btn.textContent = "Menyimpan…";
   try {
-    await S.db.doc("recap/" + inp.id).set({ branch: inp.branch, batch: inp.batch, start: rcData(inp).start, porsi: rcBoxOf(inp.branch, inp.batch) || null, avgPrice: nz(inp.avgPrice), foodCost: nz(inp.foodCost), ...(() => { const gd = Object.fromEntries(Object.entries(inp.gasDaily || {}).filter(([, v]) => v !== "" && v != null).map(([k, v]) => [k, num(v)])); const n = Object.keys(gd).length; return { gasDaily: gd, gas: n ? Object.values(gd).reduce((a, b) => a + b, 0) : nz(inp.gas) }; })(), targets, updatedAt: new Date().toISOString() });
+    await S.db.doc("recap/" + inp.id).set({ branch: inp.branch, batch: inp.batch, start: rcData(inp).start, porsi: rcBoxOf(inp.branch, inp.batch) || null, avgPrice: nz(inp.avgPrice), foodCost: nz(inp.foodCost), ...(() => { const gd = Object.fromEntries(Object.entries(inp.gasDaily || {}).filter(([, v]) => v !== "" && v != null).map(([k, v]) => [k, num(v)])); const n = Object.keys(gd).length; return { gasDaily: gd, gas: n ? Object.values(gd).reduce((a, b) => a + b, 0) : nz(inp.gas) }; })(), foodRev: Object.fromEntries(Object.entries(inp.foodRev || {}).filter(([, r]) => rcRevSet(r)).map(([c, r]) => [c, { v: num(r.v), by: r.by || "", at: r.at || "" }])), targets, updatedAt: new Date().toISOString() });
     delete S.rcDraft[inp.id]; toast("Recap cost " + inp.branch + " " + inp.batch + " tersimpan."); render();
   } catch (e) { toast(writeMsg(e)); btn.disabled = false; btn.textContent = "Simpan recap"; }
 }
@@ -1689,6 +1709,7 @@ document.addEventListener("click", e => {
     if (sk.id === "skAddBtn") { const v = $("#skAdd").value.trim(); if (!v) return; const it = masterItem("", v); const r = { name: it ? it.name : v, uom: it ? it.uom : "", kategori: it ? it.cat : "", sku: it ? it.sku : "", prevQty: "", curQty: "" }; if (w.rows.some(x => stkKey(x) === stkKey(r))) { toast("Item sudah ada di daftar."); return; } w.rows.push(r); w.dirty = true; return render(); }
     if (sk.dataset.skdel !== undefined) { w.rows.splice(+sk.dataset.skdel, 1); w.dirty = true; return render(); }
   }
+  if (e.target.closest("#rcFcReload")) { const k = locOf(S.branch) + "|" + S.stkBatch; delete S.rcFc[k]; return renderRecap(); }
   const rc = e.target.closest("#rcSave,#rcCopy");
   if (rc) {
     if (rc.id === "rcSave") return saveRecap(rc);
@@ -1820,7 +1841,7 @@ document.addEventListener("change", e => {
   if (el.id === "rcBatch") { S.stkBatch = el.value; return render(); }
   if (el.id === "rcStart" || el.dataset.rc !== undefined) {
     const inp = S.rcDraft[stkId(S.branch, S.stkBatch)]; if (!inp) return;
-    if (el.id === "rcStart") inp.start = el.value; else if (el.dataset.rc.startsWith("t:")) inp.targets[el.dataset.rc.slice(2)] = el.value; else if (el.dataset.rc.startsWith("g:")) { inp.gasDaily = inp.gasDaily || {}; if (el.value === "") delete inp.gasDaily[el.dataset.rc.slice(2)]; else inp.gasDaily[el.dataset.rc.slice(2)] = el.value; } else inp[el.dataset.rc] = el.value;
+    if (el.id === "rcStart") inp.start = el.value; else if (el.dataset.rc.startsWith("t:")) inp.targets[el.dataset.rc.slice(2)] = el.value; else if (el.dataset.rc.startsWith("fr:")) { inp.foodRev = inp.foodRev || {}; const c = el.dataset.rc.slice(3); if (el.value === "") delete inp.foodRev[c]; else inp.foodRev[c] = { v: el.value, by: S.me ? S.me.name || S.me.username || "" : "", at: new Date().toISOString() }; } else if (el.dataset.rc.startsWith("g:")) { inp.gasDaily = inp.gasDaily || {}; if (el.value === "") delete inp.gasDaily[el.dataset.rc.slice(2)]; else inp.gasDaily[el.dataset.rc.slice(2)] = el.value; } else inp[el.dataset.rc] = el.value;
     inp.dirty = true;
     setTimeout(() => { const a = document.activeElement, k = a && a.dataset ? a.dataset.rc : null; renderRecap(); if (k) { const n = document.querySelector(`[data-rc="${CSS.escape(k)}"]`); if (n) n.focus(); } }, 0);
     return;
