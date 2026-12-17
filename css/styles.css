@@ -350,8 +350,13 @@ body[data-view="setting"] #view .tw thead th{position:sticky;top:0;z-index:2;bac
   #nav{display:none;position:fixed;top:56px;left:0;right:0;bottom:0;z-index:39;flex-direction:column;gap:2px;padding:12px 14px 32px;overflow-y:auto;background:linear-gradient(180deg,var(--side2),var(--side))}
   body.navopen #nav{display:flex}
   body.navopen{overflow:hidden}
-  body.navopen #nav{padding-bottom:150px}
-  body.navopen .side .foot{display:block;position:fixed;left:14px;right:14px;bottom:14px;z-index:41;background:rgba(0,0,0,.25)}
+  /* menu terbuka: bar atas, daftar menu, dan kotak akun dalam satu kolom layar penuh;
+     daftar menu berhenti di atas kotak akun sehingga tidak ada lagi yang tertimpa */
+  body.navopen .side{position:fixed;inset:0;height:100vh;height:100dvh;display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:56px minmax(0,1fr) auto;align-items:center;gap:0 10px;padding:0}
+  body.navopen .brand{grid-column:1;grid-row:1;padding-left:16px}
+  body.navopen .navtoggle{grid-column:2;grid-row:1;margin-right:12px}
+  body.navopen #nav{position:static;grid-column:1/-1;grid-row:2;align-self:stretch;min-height:0;padding:12px 14px 16px;background:none}
+  body.navopen .side .foot{display:block;position:static;grid-column:1/-1;grid-row:3;margin:0;padding:12px 16px calc(12px + env(safe-area-inset-bottom));border-radius:0;border-top:1px solid rgba(255,255,255,.14);background:rgba(0,0,0,.18)}
   #nav a{padding:12px 14px;white-space:normal;font-size:15px}
   .navgrp{padding:12px 14px;font-size:15px}
   .top{padding:12px 14px;gap:8px 10px;position:static}
