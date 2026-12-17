@@ -104,7 +104,10 @@ function vStockTxn() {
   if (!S.stk.form || S.stk.form.kind !== kind) S.stk.form = stkNewForm(kind);
   const f = S.stk.form, menuReq = kind !== "waste";
   let h = "";
-  if (edit) {
+  const shc = stkGet("sheet|" + br + "|" + kind, () => S.db.stockSheetStatus(br, kind)), sh = shc && shc.data;
+  const isSheet = !!(sh && (sh.branches || []).includes(br)), sheetLive = !!(sh && sh.live);
+  if (sh && (isSheet || !br)) h += stkSheetPanel(sh, br, kind, edit);
+  if (edit && !(isSheet && sheetLive)) {
     if (!br) h += stkNeedBranch("mengisi " + STK_LABEL[kind]);
     else {
       const avail = kind === "out" ? stkGet("avail|" + br + "|" + f.date, () => S.db.stockAvail(br, f.date)) : null, av = avail && avail.data || {};
@@ -139,10 +142,30 @@ function vStockTxn() {
     ${stkLoading(c) || (d.rows.length ? `<div class="tw"><table><thead><tr>${!br ? "<th>Branch</th>" : ""}<th>Tanggal</th>${kind !== "waste" ? "<th>Tanggal menu</th>" : ""}<th>Item</th><th class="n">Qty</th><th>Satuan</th><th class="n">Harga (Rp)</th><th class="n">Total (Rp)</th><th>Keterangan</th><th>Oleh</th>${edit ? "<th></th>" : ""}</tr></thead><tbody>
       ${d.rows.map(r => `<tr>${!br ? `<td>${esc(r.branch)}</td>` : ""}<td>${fmtDate(r.tx_date)}</td>${kind !== "waste" ? `<td>${fmtDate(r.menu_date || "")}</td>` : ""}<td>${esc(r.item)}</td><td class="n">${q2(r.qty)}</td><td>${esc(r.uom || "")}</td>
         <td class="n">${r.price == null ? "…" : fmt(r.price)}</td><td class="n">${r.amount == null ? "…" : fmt(r.amount)}</td><td>${esc(r.note || "")}</td><td class="muted">${esc(r.created_by || "")}</td>
-        ${edit ? `<td class="n" style="white-space:nowrap"><button class="btn sm" data-stkedit="${esc(r.id)}">Ubah</button> <button class="btn sm" data-stkdel="${esc(r.id)}">Hapus</button></td>` : ""}</tr>`).join("")}
+        ${edit ? `<td class="n" style="white-space:nowrap">${r.source === "sheet" ? '<span class="muted" title="Ubah di Google Sheet, lalu sinkron">dari sheet</span>' : `<button class="btn sm" data-stkedit="${esc(r.id)}">Ubah</button> <button class="btn sm" data-stkdel="${esc(r.id)}">Hapus</button>`}</td>` : ""}</tr>`).join("")}
       <tr class="sec"><td colspan="${(br ? 0 : 1) + (kind !== "waste" ? 3 : 2)}"><b>Total ${fmt(d.total)} baris</b></td><td class="n"><b>${q2(d.qty)}</b></td><td></td><td></td><td class="n"><b>${fmt(d.amount)}</b></td><td colspan="${edit ? 3 : 2}"></td></tr>
       </tbody></table></div>${stkPager(kind, d.total, pgSize)}` : '<div class="empty">Belum ada data pada rentang tanggal ini.</div>')}</section>`;
   return h;
+}
+// Out / Return / Waste CK Kapuk & CK Pamulang diambil dari Google Sheet "Movement Stock Warehouse HG"
+function stkSheetPanel(sh, br, kind, edit) {
+  const L = sh.last, when = L && L.at ? new Date(L.at).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" }) : "";
+  const last = L ? `Terakhir sinkron ${esc(when)} (${esc(L.mode || "")}${L.by_user ? ", " + esc(L.by_user) : ""}): ${fmt(L.inserted || 0)} baru, ${fmt(L.deleted || 0)} dihapus, ${fmt(L.held || 0)} ditahan.${/^GAGAL/.test(L.status || "") ? ` <span style="color:var(--tomato)">${esc(L.status)}</span>` : ""}` : "Belum pernah sinkron.";
+  const hold = sh.hold || [];
+  return `<section class="panel"><header><h2>Data dari Google Sheet${br ? " · " + esc(br) : ""}</h2>
+      <span class="hint">${esc((sh.branches || []).join(" dan "))}: Out, Return dan Waste diambil dari sheet Movement Stock Warehouse HG, otomatis tiap malam. Tombol Sinkron mengambil perubahan 14 hari terakhir sekarang.</span>
+      ${edit && sh.live ? '<button class="btn pri sm" id="stkSheetSync">Sinkron sheet</button>' : ""}</header>
+    <div class="body"><div>${sh.live ? last : '<span class="muted">Belum aktif: data sheet belum dimasukkan ke stok. Input manual masih dipakai.</span>'}</div>
+    ${sh.live && hold.length ? `<details style="margin-top:10px"><summary><b style="color:var(--tomato)">${fmt(sh.hold_n)} baris sheet ditahan</b> <span class="muted">· perbaiki di sheet, lalu sinkron</span></summary>
+      <div class="tw" style="margin-top:8px"><table><thead><tr><th>Tab</th><th class="n">Baris</th><th>Tanggal</th><th>Item</th><th class="n">Qty</th><th>Alasan</th></tr></thead><tbody>
+      ${hold.map(x => `<tr><td>${esc(x.tab || "")}</td><td class="n">${x.row_no || ""}</td><td>${x.tx_date ? fmtDate(x.tx_date) : "—"}</td><td>${esc(x.item_raw || "")}</td><td class="n">${x.qty == null ? "—" : q2(x.qty)}</td><td>${esc(x.reason || "")}</td></tr>`).join("")}
+      </tbody></table></div>${sh.hold_n > hold.length ? `<div class="hint">Menampilkan ${hold.length} dari ${fmt(sh.hold_n)}.</div>` : ""}</details>` : ""}</div></section>`;
+}
+async function stkSheetSync(btn) {
+  btn.disabled = true; btn.textContent = "Menyinkronkan…";
+  try { const r = await S.db.stockSheetSync({ days: 14 }); toast(`Sinkron selesai: ${fmt(r.inserted || 0)} baru, ${fmt(r.deleted || 0)} dihapus, ${fmt(r.held || 0)} ditahan.`); stkReset(); }
+  catch (e) { toast(e.message || String(e)); stkReset("sheet|"); }
+  return render();
 }
 async function stkSave(btn) {
   const f = S.stk.form, kind = f.kind, err = $("#stkErr"); err.textContent = "";
@@ -355,9 +378,10 @@ render = function () {
 };
 
 document.addEventListener("click", async e => {
-  const el = e.target.closest && e.target.closest("#stkSave,#stkAddRow,#stkCancel,[data-stkdelrow],[data-stkedit],[data-stkdel],[data-stkpg],[data-stkmapsave],[data-stkunmap],[data-stkconvsave],[data-stkinst],#stkStartSave,#stkConvAll,#stkArrSave,#stkXls,#stkCostXls,#stkItemXls,#stkOpXls,#stkCardXls");
+  const el = e.target.closest && e.target.closest("#stkSheetSync,#stkSave,#stkAddRow,#stkCancel,[data-stkdelrow],[data-stkedit],[data-stkdel],[data-stkpg],[data-stkmapsave],[data-stkunmap],[data-stkconvsave],[data-stkinst],#stkStartSave,#stkConvAll,#stkArrSave,#stkXls,#stkCostXls,#stkItemXls,#stkOpXls,#stkCardXls");
   if (!el) return;
   const f = S.stk.form;
+  if (el.id === "stkSheetSync") return stkSheetSync(el);
   if (el.id === "stkSave") return stkSave(el);
   if (el.id === "stkAddRow") { f.rows.push({ item: "", qty: "", note: "" }); return render(); }
   if (el.id === "stkCancel") { S.stk.form = stkNewForm(f.kind); return render(); }
