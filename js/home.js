@@ -149,7 +149,7 @@ function homePeriod() {
 function homeCostCalc(batches, data) {
   const set = new Set(batches), lc = s => String(s || "").trim().toLowerCase(), m = new Map();
   // kunci = lokasi (HG: "CK Kapuk", BK: "BK CK Kapuk") supaya bisnis tidak tercampur
-  const get = br => { const k = lc(br); if (!m.has(k)) { const sp = locSplit(br); m.set(k, { loc: br, base: sp.branch, bis: sp.bisnis, branch: !S.hBis ? sp.branch + " · " + sp.bisnis : sp.branch, box: 0, direct: 0, indirect: 0, mw: 0, out: 0, ret: 0, waste: 0, tgW: 0, tgBox: 0, avW: 0, avBox: 0, pakai: 0, nAudit: 0, nSys: 0, bb: new Map() }); } return m.get(k); };
+  const get = br => { const k = lc(br); if (!m.has(k)) { const sp = locSplit(br); m.set(k, { loc: br, base: sp.branch, bis: sp.bisnis, branch: !S.hBis ? sp.branch + " · " + sp.bisnis : sp.branch, box: 0, direct: 0, indirect: 0, mw: 0, out: 0, ret: 0, waste: 0, tgW: 0, tgBox: 0, avW: 0, avBox: 0, pakai: 0, nAudit: 0, nSys: 0, nRev: 0, revWait: 0, bb: new Map() }); } return m.get(k); };
   const bbOf = (br, b) => { const x = get(br); if (!x.bb.has(b)) x.bb.set(b, { direct: 0, mw: 0, out: 0, ret: 0 }); return x.bb.get(b); };
   const boxBB = new Map();
   (data.box || []).forEach(([br, b, q]) => { if (!set.has(b)) return; get(br).box += num(q); boxBB.set(lc(br) + "|" + b, num(q)); });
@@ -170,7 +170,13 @@ function homeCostCalc(batches, data) {
       const val = list => list.reduce((s, i) => rcCol(catOf(i)) === null ? s : s + num(i.qty) * num(i.price), 0);
       const awal = val(stkAwalItems(ak.branch, b, x.bis).items), akhir = val(ak.items.filter(i => i.curQty !== "" && i.curQty != null).map(i => ({ kategori: i.kategori, qty: i.curQty, price: i.price })));
       x.pakai += awal + y.direct + y.mw - akhir; x.nAudit++;
-    } else { x.pakai += y.out - y.ret; if (y.out || y.ret || y.direct) x.nSys++; }
+    } else {
+      x.pakai += y.out - y.ret; if (y.out || y.ret || y.direct) x.nSys++;
+      // Revisi Food Cost (Manual) dari Cost Recap: kategori yang direvisi Tim WH memakai angka revisi (= Food Cost Final), gas tetap di luar food cost
+      const rv = Object.entries(rcInputs(x.base, b, x.bis).foodRev || {}).filter(([c, v]) => c !== "Gas LPG/Alam" && rcRevSet(v));
+      if (rv.length) { const fc = rcFoodAuto(x.base, b, x.bis);
+        if (fc.data) { const a = rcFoodCols(fc).auto; rv.forEach(([c, v]) => { x.pakai += num(v.v) - (a[c] || 0); }); x.nRev++; } else if (fc.loading) x.revWait++; }
+    }
   }
   // target cost/box & avg price dari Cost Recap (batch tanpa isian memakai isian terakhir branch itu), ditimbang jumlah box
   for (const x of m.values()) for (const b of batches) {
@@ -185,12 +191,12 @@ function homeCostCalc(batches, data) {
     x.status = x.fcBox == null || !x.target ? "" : x.fcBox > x.target ? "over" : "ok"; return x; };
   for (const [k, x] of m) if (x.base === "DC") m.delete(k);
   const rows = [...m.values()].map(fin);
-  const T = fin(rows.reduce((t, x) => { ["box", "direct", "indirect", "mw", "out", "ret", "waste", "tgW", "tgBox", "avW", "avBox", "pakai", "nAudit", "nSys"].forEach(k => t[k] += x[k]); return t; },
-    { branch: "Semua branch", box: 0, direct: 0, indirect: 0, mw: 0, out: 0, ret: 0, waste: 0, tgW: 0, tgBox: 0, avW: 0, avBox: 0, pakai: 0, nAudit: 0, nSys: 0 }));
+  const T = fin(rows.reduce((t, x) => { ["box", "direct", "indirect", "mw", "out", "ret", "waste", "tgW", "tgBox", "avW", "avBox", "pakai", "nAudit", "nSys", "nRev", "revWait"].forEach(k => t[k] += x[k]); return t; },
+    { branch: "Semua branch", box: 0, direct: 0, indirect: 0, mw: 0, out: 0, ret: 0, waste: 0, tgW: 0, tgBox: 0, avW: 0, avBox: 0, pakai: 0, nAudit: 0, nSys: 0, nRev: 0, revWait: 0 }));
   // by(branch): per nama branch (gabungan bisnis bila mode Semua bisnis)
   const by = br => { const rs = rows.filter(r => lc(r.base) === lc(br) || lc(r.branch) === lc(br)); if (rs.length <= 1) return rs[0];
-    return fin(rs.reduce((t, x) => { ["box", "direct", "indirect", "mw", "out", "ret", "waste", "tgW", "tgBox", "avW", "avBox", "pakai", "nAudit", "nSys"].forEach(k => t[k] += x[k]); return t; },
-      { branch: br, base: br, box: 0, direct: 0, indirect: 0, mw: 0, out: 0, ret: 0, waste: 0, tgW: 0, tgBox: 0, avW: 0, avBox: 0, pakai: 0, nAudit: 0, nSys: 0 })); };
+    return fin(rs.reduce((t, x) => { ["box", "direct", "indirect", "mw", "out", "ret", "waste", "tgW", "tgBox", "avW", "avBox", "pakai", "nAudit", "nSys", "nRev", "revWait"].forEach(k => t[k] += x[k]); return t; },
+      { branch: br, base: br, box: 0, direct: 0, indirect: 0, mw: 0, out: 0, ret: 0, waste: 0, tgW: 0, tgBox: 0, avW: 0, avBox: 0, pakai: 0, nAudit: 0, nSys: 0, nRev: 0, revWait: 0 })); };
   return { rows, T, dcDirect, by };
 }
 const pctS = v => v == null ? "—" : (v * 100).toLocaleString("id-ID", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%";
@@ -302,7 +308,7 @@ function vHomeCost() {
         ${ki("Total box", fmt(X.box), cmp(X.box, Xp && Xp.box, fmt, false))}
         ${ki("Direct cost", rpR(X.dTot), (X.mw ? "Regular " + hdRp(X.direct) + " · dari Mini Warehouse " + hdRp(X.mw) + " · " : "") + cmp(X.dTot, Xp && Xp.dTot, v => hdRp(v)))}
         ${!hb ? ki("Direct cost DC", rpR(C0.dcDirect), "pembelian Bulk DC (CK Bumbu) · " + cmp(C0.dcDirect, P.prev.length ? Cp.dcDirect : null, v => hdRp(v))) : ""}
-        ${ki("Food Cost", rpR(X.pakai), (X.src === "audit" ? "Stok opname audit" : X.src === "campuran" ? "Audit + sementara Out − Return (" + X.nSys + " belum diaudit)" : "Sementara Out − Return (stok audit belum diisi)") + " · " + cmp(X.pakai, Xp && Xp.pakai, v => hdRp(v)))}
+        ${ki("Food Cost", rpR(X.pakai), (X.src === "audit" ? "Stok opname audit" : X.src === "campuran" ? "Audit + sementara Out − Return (" + X.nSys + " belum diaudit)" : "Sementara Out − Return (stok audit belum diisi)") + (X.nRev ? " · pakai revisi Tim WH di " + X.nRev + " batch" : "") + (X.revWait ? " · memuat revisi…" : "") + " · " + cmp(X.pakai, Xp && Xp.pakai, v => hdRp(v)))}
         ${ki("Target cost/box", X.target ? rpR(X.target) : "—", X.target ? "dari Cost Recap" : "isi di Cost Recap")}
         ${ki("Food cost/box", rpBox(X.fcBox), cmp(X.fcBox, Xp && Xp.fcBox, rpR), X.status === "over" ? "bad" : "")}
         ${ki("% Food cost", pctS(X.pFc), X.avg ? "food cost/box ÷ avg price " + rpR(X.avg) : "isi avg price di Cost Recap")}
@@ -328,7 +334,7 @@ function vHomeCost() {
     ${rows.length ? `<div class="tw"><table class="hc-tbl"><thead><tr><th>Branch</th><th class="n">Total box</th><th class="n">Direct cost</th><th class="n">Food Cost</th><th class="n">Target cost/box</th><th class="n">Food cost/box</th><th class="n">% Food cost</th><th class="n">Actual cost/box</th><th class="n">% Cost</th><th class="n">Waste/box</th><th>Status</th></tr></thead><tbody>
       ${rows.map(r => `<tr class="${r.status === "over" ? "hc-over" : ""}" data-hbranch="${esc(r.base)}" style="cursor:pointer"><td>${esc(r.branch)}</td><td class="n">${fmt(r.box)}</td><td class="n" title="${r.mw ? "Regular " + fmt(Math.round(r.direct)) + " + dari Mini Warehouse " + fmt(Math.round(r.mw)) : ""}">${fmt(Math.round(r.dTot))}</td><td class="n">${fmt(Math.round(r.pakai))}</td><td class="n">${r.target ? fmt(Math.round(r.target)) : "—"}</td><td class="n"><b>${r.fcBox == null ? "—" : fmt(Math.round(r.fcBox))}</b></td><td class="n">${pctS(r.pFc)}</td><td class="n">${r.actBox == null ? "—" : fmt(Math.round(r.actBox))}</td><td class="n">${pctS(r.pCost)}</td><td class="n">${r.wsBox == null ? "—" : fmt(Math.round(r.wsBox))}</td>
         <td>${r.status ? `<span class="hc-pill ${r.status}">${ST_LBL[r.status]}</span>` : '<span class="muted" title="Butuh box, Out/Return, dan target">Belum lengkap</span>'}</td></tr>`).join("")}</tbody></table></div>` : '<div class="empty">Belum ada data biaya di periode ini.</div>'}
-    <p class="hint" style="padding:0 16px 12px">Food cost/box = Food Cost ÷ box HG (Food Cost = stok opname audit: Stock Awal + direct cost + mutasi − Stock Akhir; sementara Out − Return bila audit belum diisi). Direct cost branch = GR Regular + mutasi bersih (masuk dari Mini Warehouse / kitchen lain − keluar ke kitchen lain). Actual cost/box = (direct + indirect cost) ÷ box. % Food cost dan % Cost dibagi avg price; target dan avg price dari Cost Recap (batch yang belum diisi memakai isian terakhir branch itu). Over Budget = food cost/box di atas target cost/box.${P.per === "month" ? " Per bulan = gabungan batch yang mulai di bulan itu (" + P.batches.map(bLabel).join(", ") + "); target dan avg price ditimbang jumlah box." : ""}${data.err ? " ⚠ " + esc(data.err) : ""}</p></section>`;
+    <p class="hint" style="padding:0 16px 12px">Food cost/box = Food Cost ÷ box HG (Food Cost = stok opname audit: Stock Awal + direct cost + mutasi − Stock Akhir; sementara Out − Return bila audit belum diisi; kategori yang direvisi Tim WH di Cost Recap memakai angka revisi, sama dengan Food Cost Final). Direct cost branch = GR Regular + mutasi bersih (masuk dari Mini Warehouse / kitchen lain − keluar ke kitchen lain). Actual cost/box = (direct + indirect cost) ÷ box. % Food cost dan % Cost dibagi avg price; target dan avg price dari Cost Recap (batch yang belum diisi memakai isian terakhir branch itu). Over Budget = food cost/box di atas target cost/box.${P.per === "month" ? " Per bulan = gabungan batch yang mulai di bulan itu (" + P.batches.map(bLabel).join(", ") + "); target dan avg price ditimbang jumlah box." : ""}${data.err ? " ⚠ " + esc(data.err) : ""}</p></section>`;
   return h;
 }
 
