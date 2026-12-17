@@ -317,6 +317,13 @@
     async stockRefresh() { return q(rpcB("hg_stock_refresh")); },
     async stockSave(rows) { return q(rpcB("hg_stock_save", { p_rows: rows })); },
     async stockDelete(id) { return q(rpcB("hg_stock_delete", { p_id: id })); },
+    async stockSheetStatus(branch, kind) { return (await q(rpcB("hg_stock_sheet_status", { p_branch: branch || "", p_kind: kind || "" }))) || {}; },
+    async stockSheetSync(o) {
+      const { data, error } = await sb.functions.invoke("stock-sheet-sync", { body: o || {} });
+      if (error) { let m = error.message; try { const j = await error.context.json(); if (j && j.error) m = j.error; } catch { } throw new Error(m); }
+      if (data && data.ok === false) throw new Error(data.error || "Sinkron gagal.");
+      return data;
+    },
     async stockTxnPage(o) { return (await q(rpcB("hg_stock_txn_page", { p_kind: o.kind, p_branch: o.branch || "", p_from: o.from || null, p_to: o.to || null, p_q: o.q || "", p_limit: o.limit || 50, p_offset: o.offset || 0 }))) || { total: 0, rows: [] }; },
     async stockAvail(branch, date) { return (await q(rpcB("hg_stock_avail", { p_branch: branch, p_date: date }))) || {}; },
     async stockInPage(o) { return (await q(rpcB("hg_stock_in_page", { p_branch: o.branch || "", p_from: o.from || null, p_to: o.to || null, p_status: o.status || "All", p_q: o.q || "", p_limit: o.limit || 50, p_offset: o.offset || 0 }))) || { total: 0, rows: [] }; },
