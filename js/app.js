@@ -239,6 +239,13 @@ function masterPanel() {
 function route() { let h = location.hash.slice(1); if (h === "recap") { h = "dashboard"; S.dTab = "recap"; history.replaceState(null, "", "#dashboard"); }
   if (h === "pembelian" || h === "b_pembelian") { h = "s_in"; history.replaceState(null, "", "#s_in"); } S.view = VIEWS[h] ? h : "home"; render(); }
 function render() {
+  // input Cost Recap yang sedang diketik: simpan ke draft dulu, lalu fokuskan lagi setelah digambar ulang
+  const fa = document.activeElement, fk = fa && fa.dataset && fa.dataset.rc !== undefined && $("#view").contains(fa) ? fa.dataset.rc : null;
+  if (fk) rcCommit(fa);
+  renderView();
+  if (fk) { const n = document.querySelector(`[data-rc="${CSS.escape(fk)}"]`); if (n && document.activeElement !== n) n.focus(); }
+}
+function renderView() {
   S.kind = viewKind(S.view);
   $("#viewTitle").textContent = viewTitle(); document.body.dataset.view = S.view;
   document.querySelectorAll("#nav a").forEach(a => a.classList.toggle("on", a.dataset.v === S.view));
@@ -519,7 +526,7 @@ function rcInputs(branch, batch, bis = curBis()) {
   const id = stkId(branch, batch, S.kind, bis);
   if (S.rcDraft[id]) return S.rcDraft[id];
   const saved = S.recap[id];
-  if (saved) return { id, branch, batch, start: saved.start || "", porsi: saved.porsi ?? "", avgPrice: saved.avgPrice ?? "", foodCost: saved.foodCost ?? "", gas: saved.gas ?? "", gasDaily: { ...(saved.gasDaily || {}) }, foodRev: JSON.parse(JSON.stringify(saved.foodRev || {})), targets: { ...(saved.targets || {}) }, dirty: false };
+  if (saved) return { id, branch, batch, start: saved.start || "", porsi: saved.porsi ?? "", avgPrice: saved.avgPrice ?? "", foodCost: saved.foodCost ?? "", gas: saved.gas ?? "", gasDaily: { ...(saved.gasDaily || {}) }, gasFromDaily: Object.keys(saved.gasDaily || {}).length > 0, foodRev: JSON.parse(JSON.stringify(saved.foodRev || {})), targets: { ...(saved.targets || {}) }, dirty: false };
   // belum ada: ambil target & avg price dari recap terakhir branch ini
   const last = Object.values(S.recap).filter(r => r.branch === branch && (r.bisnis || "HG") === (bis === "ALL" ? "HG" : bis) && batchNo(r.batch) < batchNo(batch)).sort((a, b) => batchNo(b.batch) - batchNo(a.batch))[0];
   const first = S.txns.filter(t => t.type === "bill" && kindOf(t) === "single" && t.branch === branch && t.batch === batch).map(t => t.date).sort()[0] || "";
@@ -560,7 +567,8 @@ function rcData(inp) {
   const total = z(); let direct = 0, indirect = 0, dPaid = 0, dUnpaid = 0;
   // Gas LPG/Alam diisi manual per tanggal (gasDaily); isian lama per batch (gas) tetap dihitung bila belum ada isian per tanggal
   const GAS = "Gas LPG/Alam", gd = Object.entries(inp.gasDaily || {}).filter(([, v]) => v !== "" && v != null);
-  const gasLegacy = !gd.length && inp.gas !== "" && inp.gas !== undefined && inp.gas !== null ? num(inp.gas) : null;
+  // gas tersimpan = jumlah isian per tanggal; bila semua tanggal dikosongkan, jumlah lama itu TIDAK boleh muncul lagi sebagai isian lama per batch
+  const gasLegacy = !gd.length && !inp.gasFromDaily && inp.gas !== "" && inp.gas !== undefined && inp.gas !== null ? num(inp.gas) : null;
   const gasManual = gd.length ? gd.reduce((t, [, v]) => t + num(v), 0) : gasLegacy;
   const ind = Object.fromEntries(RC_PAY.map(p => [p[0], 0])); let indUnpaid = 0;
   for (const b of bills) {
@@ -659,7 +667,7 @@ function renderRecap() {
     <div class="tw"><table class="rct"><thead>${H}<th class="n">Paid</th><th class="n">Unpaid</th></tr></thead><tbody>
       ${d.days.map(r => dayRow(r, r.outside ? fmtDate(r.date) + ' <span class="pill late" title="Tanggal di luar periode batch">di luar batch</span>' : fmtDate(r.date))).join("")}
       ${d.other.total ? dayRow(d.other, '<span class="err">Tanpa tanggal</span>') : ""}
-      ${d.gasLegacy !== null ? `<tr><td>Gas LPG/Alam <span class="tag">isian lama per batch</span></td>${RC_COLS.map(c => `<td class="n">${c === GASC ? fmt(d.gasLegacy) : ""}</td>`).join("")}<td class="n"><b>${fmt(d.gasLegacy)}</b></td><td colspan="2" class="hint">isi per tanggal untuk mengganti</td></tr>` : ""}
+      ${d.gasLegacy !== null ? `<tr><td>Gas LPG/Alam <span class="tag">isian lama per batch</span></td>${RC_COLS.map(c => `<td class="n">${c === GASC ? numIn("gas", inp.gas, "Gas LPG/Alam isian lama per batch (Rp)", 100) : ""}</td>`).join("")}<td class="n"><b>${fmt(d.gasLegacy)}</b></td><td colspan="2" class="hint">isi per tanggal untuk mengganti, atau kosongkan untuk menghapus</td></tr>` : ""}
       <tr class="tot"><td>Total Cost</td>${cells(d.total)}<td class="n">${fmt(d.direct)}</td><td class="n">${fmt(d.dPaid)}</td><td class="n">${fmt(d.dUnpaid)}</td></tr>
       <tr class="inrow"><td>Target Cost/box <span class="tag">isi</span></td>${RC_COLS.map(c => `<td class="n">${numIn("t:" + c, inp.targets[c] ?? "", "Target cost per box " + c, 90)}</td>`).join("")}<td class="n"><b>${fmt(tgTotal)}</b></td><td colspan="2"></td></tr>
       <tr><td>Purchase Cost/box</td>${RC_COLS.map(c => `<td class="n">${fmt(per(d.total[c]))}</td>`).join("")}<td class="n">${fmt(per(d.direct))}</td><td colspan="2"></td></tr>
@@ -704,15 +712,46 @@ function renderRecap() {
   </section>`;
 }
 async function saveRecap(btn) {
+  const fa = document.activeElement; if (fa && fa.dataset && fa.dataset.rc !== undefined) rcCommit(fa);   // angka yang masih diketik ikut tersimpan
   const inp = S.rcDraft[stkId(S.branch, S.stkBatch)]; if (!inp) return;
   const targets = {}; RC_COLS.forEach(c => { if (inp.targets[c] !== "" && inp.targets[c] !== undefined) targets[c] = num(inp.targets[c]); });
-  const nz = v => v === "" || v === undefined ? "" : num(v);
+  const nz = v => v === "" || v === undefined || v === null ? "" : num(v);
+  const gasDaily = Object.fromEntries(Object.entries(inp.gasDaily || {}).filter(([, v]) => v !== "" && v != null).map(([k, v]) => [k, num(v)]));
+  const nGas = Object.keys(gasDaily).length;
+  // gas = jumlah isian per tanggal; bila semua tanggal dikosongkan dan gas sebelumnya dari per tanggal, gas ikut kosong (bukan jadi isian lama per batch)
+  const gas = nGas ? Object.values(gasDaily).reduce((a, b) => a + b, 0) : inp.gasFromDaily ? "" : nz(inp.gas);
+  const doc = { branch: inp.branch, batch: inp.batch, start: rcData(inp).start, porsi: rcBoxOf(inp.branch, inp.batch) || null, avgPrice: nz(inp.avgPrice), foodCost: nz(inp.foodCost), gasDaily, gas, foodRev: Object.fromEntries(Object.entries(inp.foodRev || {}).filter(([, r]) => rcRevSet(r)).map(([c, r]) => [c, { v: num(r.v), by: r.by || "", at: r.at || "" }])), targets, updatedAt: new Date().toISOString() };
   btn.disabled = true; btn.textContent = "Menyimpan…";
   try {
-    await S.db.doc("recap/" + inp.id).set({ branch: inp.branch, batch: inp.batch, start: rcData(inp).start, porsi: rcBoxOf(inp.branch, inp.batch) || null, avgPrice: nz(inp.avgPrice), foodCost: nz(inp.foodCost), ...(() => { const gd = Object.fromEntries(Object.entries(inp.gasDaily || {}).filter(([, v]) => v !== "" && v != null).map(([k, v]) => [k, num(v)])); const n = Object.keys(gd).length; return { gasDaily: gd, gas: n ? Object.values(gd).reduce((a, b) => a + b, 0) : nz(inp.gas) }; })(), foodRev: Object.fromEntries(Object.entries(inp.foodRev || {}).filter(([, r]) => rcRevSet(r)).map(([c, r]) => [c, { v: num(r.v), by: r.by || "", at: r.at || "" }])), targets, updatedAt: new Date().toISOString() });
+    await S.db.doc("recap/" + inp.id).set(doc);
+    // tampilkan data yang baru disimpan langsung, tanpa menunggu kabar realtime (yang bisa telat atau putus)
+    const prev = S.recap[inp.id] || {};
+    S.recap = { ...S.recap, [inp.id]: { ...prev, ...doc, bisnis: prev.bisnis || "HG", porsi: doc.porsi ?? "" } };
     delete S.rcDraft[inp.id]; toast("Recap cost " + inp.branch + " " + inp.batch + " tersimpan."); render();
   } catch (e) { toast(writeMsg(e)); btn.disabled = false; btn.textContent = "Simpan recap"; }
 }
+// Masukkan nilai satu input Cost Recap ke draft. Mengembalikan true bila nilainya berubah.
+function rcCommit(el) {
+  const inp = S.rcDraft[stkId(S.branch, S.stkBatch)]; if (!inp) return false;
+  const k = el.id === "rcStart" ? "start" : el.dataset.rc, v = el.value;
+  let cur;
+  if (k.startsWith("t:")) cur = inp.targets[k.slice(2)];
+  else if (k.startsWith("fr:")) { const r = (inp.foodRev || {})[k.slice(3)]; cur = rcRevSet(r) ? r.v : ""; }
+  else if (k.startsWith("g:")) cur = (inp.gasDaily || {})[k.slice(2)];
+  else cur = inp[k];
+  if (String(cur ?? "") === v) return false;
+  if (k === "start") inp.start = v;
+  else if (k.startsWith("t:")) inp.targets[k.slice(2)] = v;
+  else if (k.startsWith("fr:")) { inp.foodRev = inp.foodRev || {}; const c = k.slice(3); if (v === "") delete inp.foodRev[c]; else inp.foodRev[c] = { v, by: S.me ? S.me.name || S.me.username || "" : "", at: new Date().toISOString() }; }
+  else if (k.startsWith("g:")) { inp.gasDaily = inp.gasDaily || {}; if (v === "") delete inp.gasDaily[k.slice(2)]; else inp.gasDaily[k.slice(2)] = v; }
+  else inp[k] = v;
+  inp.dirty = true; return true;
+}
+// setiap ketikan langsung masuk draft, jadi tidak hilang bila layar digambar ulang (data realtime, box, food cost auto) sebelum input ditinggalkan
+document.addEventListener("input", e => {
+  const el = e.target; if (!el.dataset || el.dataset.rc === undefined) return;
+  if (rcCommit(el)) { const st = $("#rcState"); if (st) st.textContent = "Ada perubahan yang belum disimpan."; }
+});
 
 /* ---------- Detail Pembelian ---------- */
 function dtState() {
@@ -1845,9 +1884,8 @@ document.addEventListener("change", e => {
   if (el.id === "rcBranch") { S.branch = el.value; lsSet("hg_branch", S.branch); $("#branch").value = S.branch; return render(); }
   if (el.id === "rcBatch") { S.stkBatch = el.value; return render(); }
   if (el.id === "rcStart" || el.dataset.rc !== undefined) {
-    const inp = S.rcDraft[stkId(S.branch, S.stkBatch)]; if (!inp) return;
-    if (el.id === "rcStart") inp.start = el.value; else if (el.dataset.rc.startsWith("t:")) inp.targets[el.dataset.rc.slice(2)] = el.value; else if (el.dataset.rc.startsWith("fr:")) { inp.foodRev = inp.foodRev || {}; const c = el.dataset.rc.slice(3); if (el.value === "") delete inp.foodRev[c]; else inp.foodRev[c] = { v: el.value, by: S.me ? S.me.name || S.me.username || "" : "", at: new Date().toISOString() }; } else if (el.dataset.rc.startsWith("g:")) { inp.gasDaily = inp.gasDaily || {}; if (el.value === "") delete inp.gasDaily[el.dataset.rc.slice(2)]; else inp.gasDaily[el.dataset.rc.slice(2)] = el.value; } else inp[el.dataset.rc] = el.value;
-    inp.dirty = true;
+    if (!S.rcDraft[stkId(S.branch, S.stkBatch)]) return;
+    rcCommit(el);
     setTimeout(() => { const a = document.activeElement, k = a && a.dataset ? a.dataset.rc : null; renderRecap(); if (k) { const n = document.querySelector(`[data-rc="${CSS.escape(k)}"]`); if (n) n.focus(); } }, 0);
     return;
   }
