@@ -652,7 +652,7 @@ function renderRecap() {
   const neg = v => v < 0 ? `<span class="err">${fmt(v)}</span>` : fmt(v);
   el.innerHTML = `
   <section class="kpis" aria-label="Ringkasan recap cost" style="grid-template-columns:repeat(4,minmax(0,1fr))">
-    ${kpiCard("", "Direct cost", rp(d.direct), d.bills.length + " PO · " + esc(S.branch) + " " + esc(S.stkBatch) + "<br>" + finNote, "buy")}
+    ${kpiCard("", "Direct cost", rp(d.direct), d.bills.length + " PO · " + esc(S.branch) + " " + esc(S.stkBatch) + ` <button type="button" data-rcfin aria-expanded="${S.rcFinOpen ? "true" : "false"}" title="Info harga final Finance" style="padding:0 4px;font-size:12px;background:none;border:0;cursor:pointer;color:inherit">${S.rcFinOpen ? "▴" : "▾"}</button>` + (S.rcFinOpen ? "<br>" + finNote : ""), "buy")}
     ${kpiCard("", "Indirect cost", rp(d.indirect), "Packaging, Non Food, dll.", "layers")}
     ${kpiCard("warn", "Total cost batch", rp(d.costTotal), d.porsi ? rp(cpb) + " per box" : "Data box batch ini belum ada", "coin")}
     ${kpiCard(!d.income ? "" : d.costTotal / d.income > 0.5 ? "bad" : "good", "% Cost", pct(d.costTotal, d.income), d.income ? "dari est. income " + rp(d.income) : "Isi avg price", "pct")}
@@ -854,6 +854,7 @@ function vDashTabs(recapTab) {
   const tabs = showD && showR ? `<section class="panel"><div class="tabs"><button data-dtab="sum" class="${recapTab ? "" : "on"}">Ringkasan</button><button data-dtab="recap" class="${recapTab ? "on" : ""}">Cost Recap</button></div></section>` : "";
   return tabs + (recapTab ? vRecap() : vDashboard());
 }
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-rcfin]"); if (!b) return; S.rcFinOpen = !S.rcFinOpen; render(); });
 document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-dtab]"); if (!b) return; S.dTab = b.dataset.dtab; render(); });
 // Nilai PO (semua PO approved): Total = Paid + Unpaid + Reject + Selisih Invoice
 S.pmon = {};
