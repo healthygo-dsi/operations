@@ -565,6 +565,7 @@ function rcData(inp) {
   const rows = new Map(days.map(d => [d, { date: d, c: z(), total: 0, paid: 0, unpaid: 0 }]));
   const other = { date: "", c: z(), total: 0, paid: 0, unpaid: 0, n: 0 };
   const total = z(); let direct = 0, indirect = 0, dPaid = 0, dUnpaid = 0;
+  const fin = { adj: 0, ids: new Set() };
   // Gas LPG/Alam diisi manual per tanggal (gasDaily); isian lama per batch (gas) tetap dihitung bila belum ada isian per tanggal
   const GAS = "Gas LPG/Alam", gd = Object.entries(inp.gasDaily || {}).filter(([, v]) => v !== "" && v != null);
   // gas tersimpan = jumlah isian per tanggal; bila semua tanggal dikosongkan, jumlah lama itu TIDAK boleh muncul lagi sebagai isian lama per batch
@@ -579,7 +580,9 @@ function rcData(inp) {
     if (!row) row = (other.n++, other);
     let indAmt = 0;
     for (const i of b.items || []) {
-      const col = rcCol(catOf(i)), a = num(i.amount);
+      // harga final Finance (dihitung per jam): cost null = belum direview, pakai nilai GR
+      const col = rcCol(catOf(i)), a = i.cost == null ? num(i.amount) : num(i.cost);
+      if (i.cost != null) { fin.adj += num(i.amount) - num(i.cost); fin.ids.add(b.id); }
       if (col === null) { indAmt += a; continue; }
       if (col === GAS && gasManual !== null) continue;   // gas dari pembelian diganti isian manual
       row.c[col] += a; row.total += a; total[col] += a; direct += a;
@@ -610,7 +613,7 @@ function rcData(inp) {
   const porsi = rcBoxOf(inp.branch, inp.batch) ?? 0, avg = num(inp.avgPrice), food = sum(foodFinal);
   const tAwal = sum(awal), tSisa = sum(sisa);
   const seharusnya = tAwal + direct - food;
-  return { fc, foodAuto, foodFinal, foodAutoT: sum(foodAuto), waste, wasteT: sum(waste), fcUnp, rev, seharusnyaC, varianceC, gasManual, gasLegacy, bills, start, days: [...rows.values()].sort((a, b) => a.date.localeCompare(b.date)), other, total, direct, indirect, dPaid, dUnpaid, ind, indUnpaid, awal, sisa, tAwal, tSisa, hasAwal, hasSisa, stk, pakaiStok: pakaiStok.v, porsi, avg, food, seharusnya, variance: seharusnya - tSisa, income: porsi * avg, costTotal: direct + indirect };
+  return { finN: fin.ids.size, finAdj: fin.adj, fc, foodAuto, foodFinal, foodAutoT: sum(foodAuto), waste, wasteT: sum(waste), fcUnp, rev, seharusnyaC, varianceC, gasManual, gasLegacy, bills, start, days: [...rows.values()].sort((a, b) => a.date.localeCompare(b.date)), other, total, direct, indirect, dPaid, dUnpaid, ind, indUnpaid, awal, sisa, tAwal, tSisa, hasAwal, hasSisa, stk, pakaiStok: pakaiStok.v, porsi, avg, food, seharusnya, variance: seharusnya - tSisa, income: porsi * avg, costTotal: direct + indirect };
 }
 function vRecap() {
   if (!BATCHES.includes(S.stkBatch)) S.stkBatch = defaultBatch(BATCHES.slice().reverse());
@@ -636,6 +639,10 @@ function renderRecap() {
   const cells = (o, f = fmt) => RC_COLS.map(c => `<td class="n">${f(o[c])}</td>`).join("");
   const kpi = (cls, label, val, sub) => `<div class="kpi ${cls}"><span>${label}</span><b>${val}</b><small>${sub}</small></div>`;
   const cpb = per(d.costTotal);
+  // waktu terakhir harga final Finance dihitung (cron per jam)
+  if (S.costFinalAt === undefined) { S.costFinalAt = ""; S.db.settingGet("cost_final_at").then(v => { S.costFinalAt = v || ""; render(); }).catch(() => {}); }
+  const finAt = S.costFinalAt ? new Date(S.costFinalAt).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" }) : "";
+  const finNote = (d.finN ? d.finN + " GR pakai harga final Finance (" + (d.finAdj > 0 ? "−" : "+") + rp(Math.abs(d.finAdj)) + " dari harga sistem)" : "Harga sistem (belum ada revisi Finance)") + (finAt ? " · diperbarui " + finAt : "");
   const state = inp.dirty ? "Ada perubahan yang belum disimpan." : saved ? "Tersimpan " + new Date(saved.updatedAt).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" }) : inp.fromBatch ? "Target cost/box & avg price diambil dari " + inp.fromBatch + ". Belum disimpan." : "Belum disimpan.";
   const H = `<tr><th>Keterangan</th>${RC_COLS.map(c => `<th class="n">${esc(c)}</th>`).join("")}<th class="n">Total</th>`;
   const GASC = "Gas LPG/Alam", gasIn = dt => numIn("g:" + dt, (inp.gasDaily || {})[dt] ?? "", "Gas LPG/Alam " + fmtDate(dt) + " (Rp)", 100);
@@ -645,7 +652,7 @@ function renderRecap() {
   const neg = v => v < 0 ? `<span class="err">${fmt(v)}</span>` : fmt(v);
   el.innerHTML = `
   <section class="kpis" aria-label="Ringkasan recap cost" style="grid-template-columns:repeat(4,minmax(0,1fr))">
-    ${kpiCard("", "Direct cost", rp(d.direct), d.bills.length + " PO · " + esc(S.branch) + " " + esc(S.stkBatch), "buy")}
+    ${kpiCard("", "Direct cost", rp(d.direct), d.bills.length + " PO · " + esc(S.branch) + " " + esc(S.stkBatch) + "<br>" + finNote, "buy")}
     ${kpiCard("", "Indirect cost", rp(d.indirect), "Packaging, Non Food, dll.", "layers")}
     ${kpiCard("warn", "Total cost batch", rp(d.costTotal), d.porsi ? rp(cpb) + " per box" : "Data box batch ini belum ada", "coin")}
     ${kpiCard(!d.income ? "" : d.costTotal / d.income > 0.5 ? "bad" : "good", "% Cost", pct(d.costTotal, d.income), d.income ? "dari est. income " + rp(d.income) : "Isi avg price", "pct")}

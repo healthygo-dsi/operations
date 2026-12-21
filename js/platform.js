@@ -62,7 +62,7 @@
     rs = rs.slice().sort((a, b) => a.line_no - b.line_no);
     const h = rs[0];
     const items = rs.map(r => ({ desc: r.item_name, acct: r.account_code, cat: r.cost_center, kategori: r.category, sku: r.sku, uom: r.uom,
-      qty: N(r.qty), price: N(r.price), amount: N(r.amount), qtyBuy: N(r.qty_buy), uomBuy: r.uom_buy, conv: N(r.conversion) || 1, priceBuy: N(r.price_buy) }));
+      qty: N(r.qty), price: N(r.price), amount: N(r.amount), cost: r.cost_amount == null ? null : N(r.cost_amount), qtyBuy: N(r.qty_buy), uomBuy: r.uom_buy, conv: N(r.conversion) || 1, priceBuy: N(r.price_buy) }));
     const d = { type: "bill", no: h.po_no, date: h.po_date, branch: h.branch, batch: h.batch, contactId: E(h.vendor_id), contactName: h.vendor_name,
       memo: h.memo, total: N(h.po_total), due: E(h.due_date), payType: h.payment_type || "Full Payment", kind: h.order_kind || "single", orderType: h.order_type || "", whPo: h.wh_po_no || "", whGr: h.wh_gr_no || "", bisnis: h.bisnis || "HG", arrival: E(h.arrival_date), final: h.final_amount == null ? null : N(h.final_amount), bill: h.bill_amount == null ? null : N(h.bill_amount), rejected: !!h.pay_rejected, payNote: h.pay_note || "", items, createdAt: h.created_at, createdBy: h.created_by };
     if (h.paid_direct) Object.assign(d, { paidDirect: true, payFrom: h.payment_method, payType: h.payment_type || "Full Payment", due: "" });
