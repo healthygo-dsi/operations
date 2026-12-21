@@ -63,7 +63,7 @@ function batchPicker(id, cur, opt = {}) {
 const BATCH_HOOKS = {
   dBatch: () => { S.dBatch = ""; },
   dtBatch: () => { dtState().batch = ""; },
-  pyBatch: () => { S.pyBatch = ""; },
+  pyBatch: () => { S.pyBatch = ""; if (S.wh) S.wh.pg = 1; },
   skBatch: y => { const l = BATCHES.filter(k => bYearOf(k) === +y), started = l.filter(k => (batchPeriod(k) || {}).start <= todayStr()); S.stkBatch = (started.length ? started : l).slice(-1)[0] || S.stkBatch; },
   rcBatch: y => BATCH_HOOKS.skBatch(y)
 };

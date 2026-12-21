@@ -37,7 +37,9 @@ const whCanConfirm = () => !!S.db && (canEditType("bill", "single") || canEditTy
 const WH_PAGE = 50;
 function whLoad(force) {
   if (!S.db || !S.db.whPage) return;
-  const o = { from: WH_FROM, status: S.wh.st, q: S.wh.q.trim(), kind: S.kind, branch: S.branch || "", limit: WH_PAGE, offset: (S.wh.pg - 1) * WH_PAGE };
+  const pay = ["pembayaran", "b_pembayaran"].includes(S.view);   // filter batch hanya di menu Payment
+  const o = { from: WH_FROM, status: S.wh.st, q: S.wh.q.trim(), kind: S.kind, branch: S.branch || "", limit: WH_PAGE, offset: (S.wh.pg - 1) * WH_PAGE,
+    batch: pay ? S.pyBatch || "" : "", byear: pay && !S.pyBatch ? S.byear.pyBatch || "" : "" };
   const key = JSON.stringify(o);
   if (S.wh.loading ? S.wh.loadingKey === key : (!force && S.wh.key === key && Date.now() - S.wh.at < 60000)) return;
   S.wh.loading = true; S.wh.loadingKey = key;
@@ -68,13 +70,14 @@ function whPanel(mode) {
       <button class="btn sm" id="whReload">${w.loading ? "Memuat…" : "Muat ulang"}</button></header>
     <div class="body row" style="gap:12px;flex-wrap:wrap">
       <span class="row" style="gap:6px"><label for="whSt" class="muted">Status</label><select id="whSt">${opt("All", "All", w.st)}${WH_STATUSES.map(k => opt(k, k, w.st)).join("")}</select></span>
+      ${mode === "payment" ? `<span class="row" style="gap:6px">${batchPicker("pyBatch", S.pyBatch || "", { all: true })}</span>` : ""}
       <input id="whQ" placeholder="Cari No PO / supplier…" value="${esc(w.q)}" style="max-width:260px" aria-label="Cari PO Warehouse">
       ${isAdmin() ? `<span class="hint">${whSyncLine()}</span>` : ""}
     </div>`;
   if (w.err) return head + `<div class="banner" style="margin:0 18px 18px">Data PO Warehouse tidak bisa dimuat: ${esc(w.err)}</div></section>`;
   if (!w.page) return head + '<div class="empty">Memuat PO Warehouse…</div></section>';
   const total = w.page.total || 0, pages = Math.max(1, Math.ceil(total / WH_PAGE));
-  if (!total) return head + `<div class="empty">${w.st !== "All" || w.q || S.branch ? "Tidak ada PO untuk filter ini." : "Belum ada data PO Warehouse. Data masuk otomatis tiap jam."}</div></section>`;
+  if (!total) return head + `<div class="empty">${w.st !== "All" || w.q || S.branch || (mode === "payment" && (S.pyBatch || S.byear.pyBatch)) ? "Tidak ada PO untuk filter ini." : "Belum ada data PO Warehouse. Data masuk otomatis tiap jam."}</div></section>`;
   const pager = pages > 1 ? `<div class="pager row" style="gap:8px;padding:10px 18px;justify-content:flex-end"><span class="hint">${((w.pg - 1) * WH_PAGE + 1).toLocaleString("id-ID")}–${Math.min(w.pg * WH_PAGE, total).toLocaleString("id-ID")} dari ${total.toLocaleString("id-ID")} PO</span>
       <button class="btn sm" data-whpg="${w.pg - 1}" ${w.pg <= 1 ? "disabled" : ""}>‹ Sebelumnya</button><span class="hint">Halaman ${w.pg} / ${pages}</span><button class="btn sm" data-whpg="${w.pg + 1}" ${w.pg >= pages ? "disabled" : ""}>Berikutnya ›</button></div>`
     : `<div class="pager" style="padding:10px 18px"><span class="hint">${total} PO</span></div>`;

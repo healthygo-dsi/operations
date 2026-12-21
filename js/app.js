@@ -1180,12 +1180,13 @@ function dashCharts(bills, byBranch, byBatch, tot, scope, share, fBatch) {
 function vPembayaran() {
   const [f, t] = monthRange(period());
   const pf = S.pf || (S.pf = { pt: "", st: "belum" });
-  const paidRows = TX().filter(x => (x.type === "billpay" || (x.type === "bill" && x.paidDirect)) && x.date >= f && x.date <= t).sort(byDateDesc);
+  const paidRows = TX().filter(x => (x.type === "billpay" || (x.type === "bill" && x.paidDirect)) && x.date >= f && x.date <= t
+    && bMatch(x.batch || (x.type === "billpay" ? (S.txns.find(b => b.id === x.refId) || {}).batch : ""), S.pyBatch || "", S.byear.pyBatch)).sort(byDateDesc);
   const pos = TX().filter(x => x.type === "bill" && bMatch(x.batch, S.pyBatch || "", S.byear.pyBatch) && ptMatch(x, pf.pt) && stMatch(x, pf.st)).sort((a, b) => (a.date || "").localeCompare(b.date || ""));
   const unpaid = TX().filter(x => x.type === "bill" && !isPaid(x));
   const payOf = x => TX().find(p => p.refId === x.id);
   const bulk = isBulk();
-  const posPg = pgRows("pypo_" + S.kind, JSON.stringify([S.branch, S.pyBatch, S.byear.pyBatch, pf]), pos), paidPg = pgRows("pyh_" + S.kind, [S.branch, f].join("|"), paidRows);
+  const posPg = pgRows("pypo_" + S.kind, JSON.stringify([S.branch, S.pyBatch, S.byear.pyBatch, pf]), pos), paidPg = pgRows("pyh_" + S.kind, [S.branch, f, S.pyBatch, S.byear.pyBatch].join("|"), paidRows);
   const rowCells = x => { if (bulk) { const pd = paidFor(x.id); return `<td class="n">${fmt(x.total)}</td><td class="n">${pd ? fmt(pd) : "—"}</td><td class="n">${outstanding(x) ? `<b>${fmt(outstanding(x))}</b>` : "—"}</td>`; }
     const p = payOf(x), paid = p ? num(p.total) : 0, diff = p ? paid - num(x.total) : 0;
     return `<td class="n">${fmt(x.total)}</td><td class="n">${p ? fmt(paid) : "—"}</td><td class="n">${diff ? (diff > 0 ? "+" : "") + fmt(diff) : "—"}</td>`; };
@@ -1193,7 +1194,7 @@ function vPembayaran() {
   const tabs = `<section class="panel"><div class="tabs"><button data-paytab="proses" class="${tab === "proses" ? "on" : ""}">Proses pembayaran</button><button data-paytab="sup" class="${tab === "sup" ? "on" : ""}">Summary per supplier</button></div></section>`;
   if (tab === "sup") return tabs + vPaySupplier();
   return tabs + whPanel("payment") + `
-  <section class="panel"><header><h2>Riwayat pembayaran ${monthLabel(period())}</h2></header>
+  <section class="panel"><header><h2>Riwayat pembayaran ${monthLabel(period())}${S.pyBatch ? " · batch " + esc(bFull(S.pyBatch)) : S.byear.pyBatch ? " · tahun " + esc(S.byear.pyBatch) : ""}</h2></header>
     ${paidRows.length ? `<div class="tw"><table><thead><tr><th>Tanggal bayar</th><th>Kode bayar</th><th>Branch</th><th>No PO</th><th>No GR</th><th>Supplier</th><th>Jenis</th><th class="n">Jumlah (Rp)</th></tr></thead><tbody>${paidPg.rows.map(x => { const r = payRef(x); return `<tr class="click" data-txn="${x.id}"><td style="white-space:nowrap">${fmtDate(x.date)}</td><td style="white-space:nowrap"><b>${esc(x.no)}</b></td><td>${esc(x.branch || "—")}</td><td style="white-space:nowrap">${esc(r.po)}</td><td style="white-space:nowrap">${esc(r.gr)}</td><td>${esc(who_(x))}</td><td><span class="pill type">${esc(x.payType || "Full Payment")}</span></td><td class="n">${fmt(x.total)}</td></tr>`; }).join("")}</tbody></table></div>${paidPg.pager}` : '<div class="empty">Belum ada pembayaran di periode ini.</div>'}
   </section>`;
 }
@@ -1891,7 +1892,7 @@ document.addEventListener("change", e => {
   }
   if (el.id === "dtBatch") { dtState().batch = el.value; return renderDetailTable(); }
   if (el.id === "dtPt") { dtState().pt = el.value; return renderDetailTable(); }
-  if (el.id === "pyBatch") { S.pyBatch = el.value; return render(); }
+  if (el.id === "pyBatch") { S.pyBatch = el.value; S.wh.pg = 1; return render(); }
   if (el.id === "pyPt") { (S.pf || (S.pf = { pt: "", st: "belum" })).pt = el.value; return render(); }
   if (el.id === "pySt") { (S.pf || (S.pf = { pt: "", st: "belum" })).st = el.value; return render(); }
   if (el.id === "dtSt") { dtState().st = el.value; return renderDetailTable(); }
