@@ -146,7 +146,7 @@
       tables: [{ t: "cost_recaps", pk: "id", key: "id", branch: true }],
       build: r => one(r.cost_recaps, "id", x => { const targets = {}; for (const [k, c] of Object.entries(RECAP_T)) if (x[c] !== null && x[c] !== undefined) targets[k] = N(x[c]);
         return { branch: x.branch, batch: x.batch, bisnis: x.bisnis || "HG", start: E(x.start_date), porsi: x.total_portions === null ? "" : N(x.total_portions), avgPrice: x.avg_price === null ? "" : N(x.avg_price),
-          foodCost: x.food_cost === null ? "" : N(x.food_cost), gas: x.gas_amount == null ? "" : N(x.gas_amount), gasDaily: x.gas_daily || {}, foodRev: x.food_cost_rev || {}, targets, updatedAt: x.updated_at }; }),
+          foodCost: x.food_cost === null ? "" : N(x.food_cost), gas: x.gas_amount == null ? "" : N(x.gas_amount), gasDaily: x.gas_daily || {}, foodRev: x.food_cost_rev || {}, targets, updatedAt: x.updated_at, locked: !!x.locked, lockedAt: x.locked_at || "", lockedBy: x.locked_by || "", snapshot: x.snapshot || null }; }),
       write: (id, d) => { const row = { id, branch: d.branch, batch: d.batch, start_date: d.start || null, total_portions: NN(d.porsi), avg_price: NN(d.avgPrice), food_cost: NN(d.foodCost), gas_amount: NN(d.gas), gas_daily: d.gasDaily && Object.keys(d.gasDaily).length ? d.gasDaily : null,
           food_cost_rev: d.foodRev && Object.keys(d.foodRev).length ? d.foodRev : null };
         for (const [k, c] of Object.entries(RECAP_T)) row[c] = NN((d.targets || {})[k]); return upsertOne("cost_recaps", row, "id"); },
@@ -364,6 +364,8 @@
     async bankList() { let all = [], off = 0; for (;;) { const r = (await q(sb.from("supplier_banks").select("*").order("supplier").order("id").range(off, off + 999))) || []; all = all.concat(r); if (r.length < 1000) break; off += 1000; } return all; },
     async bankSave(rows) { return q(rpcB("hg_supplier_bank_save", { p_rows: rows })); },
     async supplierNames() { return (await q(rpcB("hg_supplier_names"))) || []; },
+    async recapLock(id, branch, batch, snap) { return q(rpcB("hg_recap_lock", { p_id: id, p_branch: branch, p_batch: batch, p_snapshot: snap })); },
+    async recapUnlock(id, reason) { return q(rpcB("hg_recap_unlock", { p_id: id, p_reason: reason })); },
     async bankDelete(id) { return q(rpcB("hg_supplier_bank_delete", { p_id: id })); },
     async setArrival(items, payType) { return q(rpcB("hg_set_arrival", { p_items: items, p_pay_type: payType || "Full Payment" })); },
     async poPayInfo(noPo) { return (await q(rpcB("hg_po_pay_info", { p_no_po: noPo }))) || {}; },

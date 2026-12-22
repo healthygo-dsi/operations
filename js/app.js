@@ -615,6 +615,46 @@ function rcData(inp) {
   const seharusnya = tAwal + direct - food;
   return { finN: fin.ids.size, finAdj: fin.adj, fc, foodAuto, foodFinal, foodAutoT: sum(foodAuto), waste, wasteT: sum(waste), fcUnp, rev, seharusnyaC, varianceC, gasManual, gasLegacy, bills, start, days: [...rows.values()].sort((a, b) => a.date.localeCompare(b.date)), other, total, direct, indirect, dPaid, dUnpaid, ind, indUnpaid, awal, sisa, tAwal, tSisa, hasAwal, hasSisa, stk, pakaiStok: pakaiStok.v, porsi, avg, food, seharusnya, variance: seharusnya - tSisa, income: porsi * avg, costTotal: direct + indirect };
 }
+// ---- Lock Cost Recap: angka recap disimpan sebagai snapshot saat dikunci (Head Finance / Administrator) ----
+const RC_SNAP_KEYS = ["finN", "finAdj", "foodAuto", "foodFinal", "foodAutoT", "waste", "wasteT", "fcUnp", "rev", "seharusnyaC", "varianceC", "gasManual", "gasLegacy", "start", "days", "other", "total", "direct", "indirect",
+  "dPaid", "dUnpaid", "ind", "indUnpaid", "awal", "sisa", "tAwal", "tSisa", "hasAwal", "hasSisa", "pakaiStok", "porsi", "avg", "food", "seharusnya", "variance", "income", "costTotal"];
+function rcSnapshot(d, inp) {
+  const o = {}; RC_SNAP_KEYS.forEach(k => { o[k] = d[k]; }); o.billsN = d.bills.length;
+  return JSON.parse(JSON.stringify({ v: 1, d: o, inp: { targets: inp.targets || {}, foodRev: inp.foodRev || {}, gasDaily: inp.gasDaily || {}, gas: inp.gas ?? "", avgPrice: inp.avgPrice ?? "" },
+    totals: { direct: d.direct, indirect: d.indirect, food: d.food, costTotal: d.costTotal, variance: d.variance, porsi: d.porsi } }));
+}
+const rcSnapD = sn => ({ ...sn.d, fc: { data: [] }, bills: { length: sn.d.billsN || 0 }, stk: null });
+const rcLockedOf = id => { const r = S.recap[id]; return r && r.locked && r.snapshot ? r : null; };
+async function rcLock(btn) {
+  const inp = S.rcDraft[stkId(S.branch, S.stkBatch)]; if (!inp) return;
+  if (inp.dirty) return toast("Simpan recap dulu sebelum dikunci.");
+  const d = rcData(inp);
+  if (!d.fc.data) return toast("Tunggu Food Cost (Auto) selesai dimuat, lalu klik Lock lagi.");
+  if (rcBoxOf(inp.branch, inp.batch) == null) return toast("Tunggu data box selesai dimuat, lalu klik Lock lagi.");
+  if (!btn.classList.contains("arm")) { btn.classList.add("arm"); btn.textContent = "Yakin kunci " + inp.branch + " " + inp.batch + "?"; return; }
+  btn.disabled = true; btn.textContent = "Mengunci…";
+  try {
+    const snap = rcSnapshot(d, inp);
+    await S.db.recapLock(inp.id, inp.branch, inp.batch, snap);
+    const prev = S.recap[inp.id] || { branch: inp.branch, batch: inp.batch, bisnis: curBis() === "ALL" ? "HG" : curBis(), targets: inp.targets, gasDaily: inp.gasDaily, foodRev: inp.foodRev, avgPrice: inp.avgPrice };
+    S.recap = { ...S.recap, [inp.id]: { ...prev, locked: true, snapshot: snap, lockedAt: new Date().toISOString(), lockedBy: (S.me && (S.me.username || S.me.name)) || "" } };
+    delete S.rcDraft[inp.id]; toast("Cost Recap " + inp.branch + " " + inp.batch + " dikunci."); render();
+  } catch (e) { toast(e.message || writeMsg(e)); btn.disabled = false; btn.classList.remove("arm"); btn.textContent = "🔒 Lock recap"; }
+}
+function rcUnlockForm() {
+  const id = stkId(S.branch, S.stkBatch), r = rcLockedOf(id); if (!r) return;
+  openModal("Buka kunci Cost Recap " + S.branch + " " + S.stkBatch, `<p>Dikunci oleh <b>${esc(r.lockedBy || "—")}</b>${r.lockedAt ? ", " + esc(rcWhen(r.lockedAt)) : ""}. Setelah dibuka, recap memakai hitungan live lagi dan bisa diubah; kunci lagi bila sudah benar.</p>
+    ${fld("Alasan membuka kunci *", `<textarea id="rcUnlockWhy" rows="3" placeholder="mis. ada GR terlambat / revisi harga Finance"></textarea>`, true)}
+    <div class="formfoot"><span class="sum"></span><span class="err" id="fErr" role="alert"></span><button class="btn" id="fCancel">Batal</button><button class="btn pri" id="rcUnlockGo">Buka kunci</button></div>`);
+}
+async function rcUnlock(btn) {
+  const id = stkId(S.branch, S.stkBatch), why = (($("#rcUnlockWhy") || {}).value || "").trim();
+  if (!why) { $("#fErr").textContent = "Isi alasan membuka kunci."; return; }
+  btn.disabled = true;
+  try { await S.db.recapUnlock(id, why); const prev = S.recap[id] || {}; S.recap = { ...S.recap, [id]: { ...prev, locked: false, snapshot: null, lockedAt: "", lockedBy: "" } };
+    closeModal(); toast("Kunci Cost Recap dibuka."); render(); }
+  catch (e) { $("#fErr").textContent = e.message || writeMsg(e); btn.disabled = false; }
+}
 function vRecap() {
   if (!BATCHES.includes(S.stkBatch)) S.stkBatch = defaultBatch(BATCHES.slice().reverse());
   const opt = (v, l, cur) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(l)}</option>`;
@@ -624,7 +664,10 @@ function vRecap() {
       <span class="row" style="gap:6px">${batchPicker("rcBatch", S.stkBatch)}</span>
       <span class="row" style="gap:6px"><span class="muted">Periode batch</span><b>${esc(batchRangeLabel(S.stkBatch))}</b></span>
       <span style="flex:1"></span>
-      ${inp0 ? `<button class="btn" id="rcCopy">Salin tabel</button><button class="btn pri" id="rcSave" ${S.canWrite ? "" : "disabled"}>Simpan recap</button>` : ""}
+      ${inp0 ? (() => { const lk = rcLockedOf(inp0.id), hf = canDeletePay();
+        return `<button class="btn" id="rcCopy">Salin tabel</button>${lk ? `<span class="pill late" title="Dikunci ${esc(lk.lockedBy || "")}">🔒 Terkunci</span>` : ""}
+        ${hf ? (lk ? '<button class="btn" id="rcUnlock">🔓 Buka kunci</button>' : '<button class="btn" id="rcLock">🔒 Lock recap</button>') : ""}
+        <button class="btn pri" id="rcSave" ${S.canWrite && !lk ? "" : "disabled"}${lk ? ' title="Recap terkunci"' : ""}>Simpan recap</button>`; })() : ""}
     </div></section>`;
   if (!S.branch) return head + '<section class="panel"><div class="empty">Pilih branch dulu untuk melihat recap cost.</div></section>';
   S.rcDraft[inp0.id] = inp0;
@@ -632,12 +675,14 @@ function vRecap() {
 }
 function renderRecap() {
   const el = $("#rcBody"); if (!el || !S.branch) return;
-  const inp = S.rcDraft[stkId(S.branch, S.stkBatch)]; const d = rcData(inp); const saved = S.recap[inp.id];
+  const inp0 = S.rcDraft[stkId(S.branch, S.stkBatch)], saved = S.recap[inp0.id], lk = rcLockedOf(inp0.id);
+  // terkunci: tampilkan snapshot; hitungan live hanya dipakai untuk peringatan selisih
+  const dLive = rcData(inp0), d = lk ? rcSnapD(lk.snapshot) : dLive, inp = lk ? { ...inp0, ...lk.snapshot.inp } : inp0;
   const per = v => d.porsi ? v / d.porsi : 0; const pct = (a, b) => b ? (a / b * 100).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + "%" : "—";
   const tg = c => num(inp.targets[c]); const tgTotal = RC_COLS.reduce((s, c) => s + tg(c), 0);
   // target cost/box & revisi food cost: hanya Head Finance / Administrator (dikunci juga di database)
-  const numIn = (key, val, label, w = 110) => { const lock = /^(t|fr):/.test(key) && !canDeletePay();
-    return `<input type="number" min="0" step="any" class="rcin" data-rc="${key}" value="${esc(val)}" placeholder="${lock ? "" : "isi"}" aria-label="${esc(label)}" style="width:${w}px;text-align:right"${lock ? ' disabled title="Hanya Head Finance / Administrator yang bisa mengubah"' : ""}>`; };
+  const numIn = (key, val, label, w = 110) => { const lock = !!lk || (/^(t|fr):/.test(key) && !canDeletePay());
+    return `<input type="number" min="0" step="any" class="rcin" data-rc="${key}" value="${esc(val)}" placeholder="${lock ? "" : "isi"}" aria-label="${esc(label)}" style="width:${w}px;text-align:right"${lock ? ` disabled title="${lk ? "Recap terkunci" : "Hanya Head Finance / Administrator yang bisa mengubah"}"` : ""}>`; };
   const cells = (o, f = fmt) => RC_COLS.map(c => `<td class="n">${f(o[c])}</td>`).join("");
   const kpi = (cls, label, val, sub) => `<div class="kpi ${cls}"><span>${label}</span><b>${val}</b><small>${sub}</small></div>`;
   const cpb = per(d.costTotal);
@@ -652,7 +697,12 @@ function renderRecap() {
   const sisaBox = Object.fromEntries(RC_COLS.map(c => [c, tg(c) - per(d.total[c])]));
   const sisaRp = Object.fromEntries(RC_COLS.map(c => [c, tg(c) * d.porsi - d.total[c]]));
   const neg = v => v < 0 ? `<span class="err">${fmt(v)}</span>` : fmt(v);
-  el.innerHTML = `
+  const lkBanner = !lk ? "" : (() => {
+    const df = [["Direct", dLive.direct - d.direct], ["Indirect", dLive.indirect - d.indirect], ...(dLive.fc.data ? [["Food cost", dLive.food - d.food]] : [])].filter(([, v]) => Math.abs(v) >= 1);
+    const sg = v => (v > 0 ? "+" : "−") + rp(Math.abs(v));
+    return `<div class="banner">🔒 <b>Cost Recap terkunci</b> oleh ${esc(lk.lockedBy || "—")}${lk.lockedAt ? ", " + esc(rcWhen(lk.lockedAt)) : ""}. Angka di bawah adalah snapshot saat dikunci dan tidak berubah walau ada GR terlambat, revisi harga, atau perubahan stok.
+      ${df.length ? `<br><span class="err">Data live sekarang berbeda dari snapshot: ${df.map(([k, v]) => k + " " + sg(v)).join(" · ")}.</span>${canDeletePay() ? " Buka kunci lalu kunci lagi bila ingin memperbarui snapshot." : ""}` : "<br>Data live masih sama dengan snapshot."}</div>`; })();
+  el.innerHTML = lkBanner + `
   <section class="kpis" aria-label="Ringkasan recap cost" style="grid-template-columns:repeat(4,minmax(0,1fr))">
     ${kpiCard("", "Direct cost", rp(d.direct), d.bills.length + " PO · " + esc(S.branch) + " " + esc(S.stkBatch) + ` <button type="button" data-rcfin aria-expanded="${S.rcFinOpen ? "true" : "false"}" title="Info harga final Finance" style="padding:0 4px;font-size:12px;background:none;border:0;cursor:pointer;color:inherit">${S.rcFinOpen ? "▴" : "▾"}</button>` + (S.rcFinOpen ? "<br>" + finNote : ""), "buy")}
     ${kpiCard("", "Indirect cost", rp(d.indirect), "Packaging, Non Food, dll.", "layers")}
@@ -723,6 +773,7 @@ function renderRecap() {
 async function saveRecap(btn) {
   const fa = document.activeElement; if (fa && fa.dataset && fa.dataset.rc !== undefined) rcCommit(fa);   // angka yang masih diketik ikut tersimpan
   const inp = S.rcDraft[stkId(S.branch, S.stkBatch)]; if (!inp) return;
+  if (rcLockedOf(inp.id)) return toast("Recap terkunci. Minta Head Finance membuka kunci dulu.");
   const targets = {}; RC_COLS.forEach(c => { if (inp.targets[c] !== "" && inp.targets[c] !== undefined) targets[c] = num(inp.targets[c]); });
   const nz = v => v === "" || v === undefined || v === null ? "" : num(v);
   const gasDaily = Object.fromEntries(Object.entries(inp.gasDaily || {}).filter(([, v]) => v !== "" && v != null).map(([k, v]) => [k, num(v)]));
@@ -741,7 +792,7 @@ async function saveRecap(btn) {
 }
 // Masukkan nilai satu input Cost Recap ke draft. Mengembalikan true bila nilainya berubah.
 function rcCommit(el) {
-  const inp = S.rcDraft[stkId(S.branch, S.stkBatch)]; if (!inp) return false;
+  const inp = S.rcDraft[stkId(S.branch, S.stkBatch)]; if (!inp || rcLockedOf(inp.id)) return false;
   const k = el.id === "rcStart" ? "start" : el.dataset.rc, v = el.value;
   let cur;
   if (k.startsWith("t:")) cur = inp.targets[k.slice(2)];
@@ -1765,9 +1816,12 @@ document.addEventListener("click", e => {
     if (sk.dataset.skdel !== undefined) { w.rows.splice(+sk.dataset.skdel, 1); w.dirty = true; return render(); }
   }
   if (e.target.closest("#rcFcReload")) { const k = locOf(S.branch) + "|" + S.stkBatch; delete S.rcFc[k]; return renderRecap(); }
-  const rc = e.target.closest("#rcSave,#rcCopy");
+  const rc = e.target.closest("#rcSave,#rcCopy,#rcLock,#rcUnlock,#rcUnlockGo");
   if (rc) {
     if (rc.id === "rcSave") return saveRecap(rc);
+    if (rc.id === "rcLock") return rcLock(rc);
+    if (rc.id === "rcUnlock") return rcUnlockForm();
+    if (rc.id === "rcUnlockGo") return rcUnlock(rc);
     const txt2 = [...document.querySelectorAll("#rcBody table")].map(t => [...t.rows].map(r => [...r.cells].map(c => { const i = c.querySelector("input"); return (i ? i.value : c.innerText).replace(/\s+/g, " ").trim(); }).join("\t")).join("\n")).join("\n\n");
     navigator.clipboard.writeText(txt2).then(() => toast("Recap disalin. Tempel di Excel atau Google Sheets."), () => toast("Browser menolak menyalin. Blok tabelnya lalu tekan Ctrl+C.")); return;
   }

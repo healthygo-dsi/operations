@@ -151,7 +151,7 @@ function homeCostCalc(batches, data) {
   const set = new Set(batches), lc = s => String(s || "").trim().toLowerCase(), m = new Map();
   // kunci = lokasi (HG: "CK Kapuk", BK: "BK CK Kapuk") supaya bisnis tidak tercampur
   const get = br => { const k = lc(br); if (!m.has(k)) { const sp = locSplit(br); m.set(k, { loc: br, base: sp.branch, bis: sp.bisnis, branch: !S.hBis ? sp.branch + " · " + sp.bisnis : sp.branch, box: 0, direct: 0, indirect: 0, mw: 0, out: 0, ret: 0, waste: 0, tgW: 0, tgBox: 0, avW: 0, avBox: 0, pakai: 0, nAudit: 0, nSys: 0, nRev: 0, revWait: 0, bb: new Map() }); } return m.get(k); };
-  const bbOf = (br, b) => { const x = get(br); if (!x.bb.has(b)) x.bb.set(b, { direct: 0, mw: 0, out: 0, ret: 0 }); return x.bb.get(b); };
+  const bbOf = (br, b) => { const x = get(br); if (!x.bb.has(b)) x.bb.set(b, { direct: 0, ind: 0, mw: 0, out: 0, ret: 0 }); return x.bb.get(b); };
   const boxBB = new Map();
   (data.box || []).forEach(([br, b, q]) => { if (!set.has(b)) return; get(br).box += num(q); boxBB.set(lc(br) + "|" + b, num(q)); });
   // mw = mutasi bersih ke kitchen: masuk (dari Mini Warehouse / kitchen lain) − keluar ke kitchen lain
@@ -162,10 +162,14 @@ function homeCostCalc(batches, data) {
   TXS.forEach(t => { if (t.type === "bill" && t.branch === "DC" && set.has(t.batch) && (!t.whGr || t.arrival)) (t.items || []).forEach(i => { if (rcCol(catOf(i)) !== null) dcDirect += num(i.amount); }); });
   // direct & indirect cost: PO Regular batch ini, GR dihitung setelah tanggal kedatangan diisi (sama dengan Cost Recap)
   TXS.forEach(t => { if (t.type !== "bill" || kindOf(t) !== "single" || !set.has(t.batch) || (t.whGr && !t.arrival) || !t.branch || t.branch === "DC") return;
-    const L = locOf(t.branch, t.bisnis || "HG"), x = get(L); (t.items || []).forEach(i => { const a = num(i.amount); if (rcCol(catOf(i)) === null) x.indirect += a; else { x.direct += a; bbOf(L, t.batch).direct += a; } }); });
+    const L = locOf(t.branch, t.bisnis || "HG"), x = get(L); (t.items || []).forEach(i => { const a = num(i.amount); if (rcCol(catOf(i)) === null) { x.indirect += a; bbOf(L, t.batch).ind += a; } else { x.direct += a; bbOf(L, t.batch).direct += a; } }); });
   Object.values(S.stock || {}).forEach(v => { if (v && v.kind !== "bulk" && bisMatch(v.bisnis, S.hBis) && set.has(v.batch) && v.branch && v.branch !== "DC" && stkHasAkhir(v)) bbOf(locOf(v.branch, v.bisnis || "HG"), v.batch); });
   // pemakaian: hasil stok opname Audit (Stock Awal + direct cost + kiriman MW − Stock Akhir); bila Stock Akhir audit belum diisi, sementara pakai Out − Return sistem
   for (const x of m.values()) for (const [b, y] of x.bb) {
+    // Cost Recap terkunci: pakai angka snapshot (direct tanpa gas manual karena gas ditambahkan di bawah; food cost tanpa gas)
+    const lkr = typeof rcLockedOf === "function" ? rcLockedOf(stkId(x.base, b, "single", x.bis)) : null;
+    if (lkr) { const sd = lkr.snapshot.d || {}; x.direct += num(sd.direct) - num(sd.gasManual) - y.direct; x.indirect += num(sd.indirect) - y.ind;
+      x.pakai += num(sd.food) - num((sd.foodFinal || {})["Gas LPG/Alam"]); x.nLock = (x.nLock || 0) + 1; continue; }
     const ak = (S.stock || {})[stkId(x.base, b, "single", x.bis)] || Object.values(S.stock || {}).find(v => v && lc(v.branch) === lc(x.base) && (v.bisnis || "HG") === x.bis && v.batch === b && v.kind !== "bulk");
     if (stkHasAkhir(ak)) {
       const val = list => list.reduce((s, i) => rcCol(catOf(i)) === null ? s : s + num(i.qty) * num(i.price), 0);
