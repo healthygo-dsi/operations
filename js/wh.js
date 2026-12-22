@@ -313,7 +313,9 @@ function banksLoad(force) {
 const bankMatch = (sup, b) => { const a = supNorm(sup), n = supNorm(b.supplier); return !!a && !!n && (n.includes(a) || a.includes(n)); };
 function bankOpts(t, cur) {
   const list = (S.banks || []).filter(b => b.active || String(b.id) === String(cur));
-  const mine = list.filter(b => bankMatch(who_(t), b) || String(b.id) === String(cur));
+  // nomor rekening yang sama cukup tampil sekali (yang sedang dipilih diutamakan)
+  const seen = new Set(), mine = list.filter(b => bankMatch(who_(t), b) || String(b.id) === String(cur))
+    .sort((a, z) => (String(z.id) === String(cur)) - (String(a.id) === String(cur))).filter(b => !seen.has(b.account_no) && seen.add(b.account_no));
   const o = b => `<option value="${b.id}" ${String(b.id) === String(cur) ? "selected" : ""}>${esc(bankLabel(b))}</option>`;
   return `<option value="">${!S.banks ? "memuat…" : mine.length ? "— pilih rekening —" : "— belum ada rekening supplier ini —"}</option>${mine.map(o).join("")}
     <option value="cash" ${cur === "cash" ? "selected" : ""}>Tanpa transfer (tunai / marketplace)</option>`;
