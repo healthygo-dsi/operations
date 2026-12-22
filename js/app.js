@@ -655,6 +655,67 @@ async function rcUnlock(btn) {
     closeModal(); toast("Kunci Cost Recap dibuka."); render(); }
   catch (e) { $("#fErr").textContent = e.message || writeMsg(e); btn.disabled = false; }
 }
+// ---- Gembok: status kunci semua branch untuk batch terpilih; lock / unlock per branch atau semua ----
+const rcLkBranches = () => myBranches().filter(b => b && b !== "DC");
+function rcLkRow(br) {
+  const batch = S.stkBatch, id = stkId(br, batch), lk = rcLockedOf(id), inp = rcInputs(br, batch);
+  if (lk) { const t = lk.snapshot.totals || {}; return { br, id, lk, direct: num(t.direct), food: num(t.food), ready: true, has: true }; }
+  // branch tanpa PO batch ini & tanpa recap tersimpan: tidak dihitung (hemat muat data stok)
+  if (!S.recap[id] && !S.txns.some(t => t.type === "bill" && kindOf(t) === "single" && t.branch === br && t.batch === batch)) return { br, id, lk: null, has: false, direct: 0, food: null, ready: false };
+  const d = rcData(inp), box = rcBoxOf(br, batch);
+  return { br, id, lk: null, inp, d, direct: d.direct, food: d.fc.data ? d.food : null, ready: !!d.fc.data && box != null && !inp.dirty, dirty: !!inp.dirty,
+    has: d.bills.length > 0 || !!S.recap[id] || d.direct > 0 || (d.fc.data && d.food > 0) };
+}
+const rcLkOpen = () => !$("#modal").hidden && $("#mTitle").textContent.startsWith("Kunci Cost Recap");
+function rcLockAllDraw() {
+  const hf = canDeletePay(), rows = rcLkBranches().map(rcLkRow).sort((a, b) => (b.has - a.has) || (!!b.lk - !!a.lk)), nL = rows.filter(r => r.lk).length;
+  const toLock = rows.filter(r => !r.lk && r.has), toUnlock = rows.filter(r => r.lk), wait = toLock.some(r => !r.ready && !r.dirty);
+  const st = r => r.lk ? `<span class="pill late">🔒 Terkunci</span><div class="hint">${esc(r.lk.lockedBy || "")}${r.lk.lockedAt ? " · " + esc(rcWhen(r.lk.lockedAt)) : ""}</div>`
+    : !r.has ? '<span class="muted">Belum ada data</span>' : r.dirty ? '<span class="pill due">Ada isian belum disimpan</span>' : '<span class="pill ok">🔓 Terbuka</span>';
+  const act = r => !hf ? "" : r.lk ? `<button class="btn sm" data-lkun="${esc(r.br)}">Buka</button>` : r.has ? `<button class="btn sm" data-lkone="${esc(r.br)}" ${r.ready ? "" : 'disabled title="Menunggu data / simpan dulu"'}>Lock</button>` : "";
+  return `<p class="hint" style="margin-top:0">Batch <b>${esc(S.stkBatch)}</b> (${esc(batchRangeLabel(S.stkBatch))}) · ${nL} dari ${rows.length} branch terkunci. Angka branch terkunci = snapshot; yang terbuka = hitungan live.</p>
+    <div class="tw"><table><thead><tr><th>Branch</th><th>Status</th><th class="n">Direct cost</th><th class="n">Food cost</th><th></th></tr></thead><tbody>${rows.map(r => `<tr>
+      <td><b>${esc(r.br)}</b></td><td>${st(r)}</td><td class="n">${r.has ? fmt(r.direct) : "—"}</td><td class="n">${r.food == null ? (r.has ? "memuat…" : "—") : fmt(r.food)}</td><td class="n">${act(r)}</td></tr>`).join("")}</tbody></table></div>
+    ${hf ? `${toUnlock.length ? fld("Alasan buka kunci (wajib untuk Buka / Unlock all)", `<input id="lkWhy" value="${esc(S.lkWhy || "")}" placeholder="mis. ada GR terlambat / revisi harga Finance">`, true) : ""}
+    <div class="formfoot"><span class="sum">${wait ? "Menunggu food cost / data box semua branch selesai dimuat…" : ""}</span><span class="err" id="fErr" role="alert"></span>
+      <button class="btn" id="lkUnlockAll" ${toUnlock.length ? "" : "disabled"}>🔓 Unlock all (${toUnlock.length})</button>
+      <button class="btn pri" id="lkLockAll" ${toLock.length && !wait ? "" : "disabled"}>🔒 Lock all (${toLock.filter(r => r.ready).length})</button></div>`
+      : '<p class="hint">Hanya Head Finance / Administrator yang bisa mengunci atau membuka kunci.</p>'}`;
+}
+function rcLockAllOpen() { openModal("Kunci Cost Recap · " + S.stkBatch, rcLockAllDraw()); }
+const rcLkRedraw = () => { if (!rcLkOpen()) return; const a = document.activeElement && document.activeElement.id; $("#mBody").innerHTML = rcLockAllDraw(); if (a === "lkWhy" && $("#lkWhy")) { const i = $("#lkWhy"); i.focus(); i.setSelectionRange(i.value.length, i.value.length); } };
+async function rcLkDo(btn, mode, list) {
+  const why = (S.lkWhy || "").trim(), errs = []; let n = 0;
+  if (mode === "unlock" && !why) { $("#fErr").textContent = "Isi alasan buka kunci."; return; }
+  btn.disabled = true; const lbl = btn.textContent;
+  for (const r of list) {
+    btn.textContent = (mode === "lock" ? "Mengunci " : "Membuka ") + r.br + "…";
+    try {
+      if (mode === "lock") {
+        if (!r.ready) { errs.push(r.br + ": data belum siap / ada isian belum disimpan"); continue; }
+        const snap = rcSnapshot(r.d, r.inp); await S.db.recapLock(r.id, r.br, S.stkBatch, snap);
+        const prev = S.recap[r.id] || { branch: r.br, batch: S.stkBatch, bisnis: curBis() === "ALL" ? "HG" : curBis(), targets: r.inp.targets, gasDaily: r.inp.gasDaily, foodRev: r.inp.foodRev, avgPrice: r.inp.avgPrice };
+        S.recap = { ...S.recap, [r.id]: { ...prev, locked: true, snapshot: snap, lockedAt: new Date().toISOString(), lockedBy: (S.me && (S.me.username || S.me.name)) || "" } }; delete S.rcDraft[r.id];
+      } else {
+        await S.db.recapUnlock(r.id, why); const prev = S.recap[r.id] || {}; S.recap = { ...S.recap, [r.id]: { ...prev, locked: false, snapshot: null, lockedAt: "", lockedBy: "" } };
+      }
+      n++;
+    } catch (e) { errs.push(r.br + ": " + (e.message || writeMsg(e))); }
+  }
+  toast((mode === "lock" ? n + " branch dikunci." : n + " branch dibuka.") + (errs.length ? " Gagal: " + errs.join(" · ") : ""));
+  btn.textContent = lbl; render(); rcLkRedraw(); if (errs.length && $("#fErr")) $("#fErr").textContent = errs.join(" · ");
+}
+{ const _r0 = render; render = function () { _r0.apply(this, arguments); rcLkRedraw(); }; }
+document.addEventListener("input", e => { if (e.target.id === "lkWhy") S.lkWhy = e.target.value; });
+document.addEventListener("click", e => {
+  const el = e.target.closest && e.target.closest("#rcLockAll,#lkLockAll,#lkUnlockAll,[data-lkone],[data-lkun]"); if (!el) return;
+  if (el.id === "rcLockAll") return rcLockAllOpen();
+  const rows = rcLkBranches().map(rcLkRow);
+  if (el.id === "lkLockAll") return rcLkDo(el, "lock", rows.filter(r => !r.lk && r.has && r.ready));
+  if (el.id === "lkUnlockAll") return rcLkDo(el, "unlock", rows.filter(r => r.lk));
+  if (el.dataset.lkone) return rcLkDo(el, "lock", rows.filter(r => r.br === el.dataset.lkone));
+  if (el.dataset.lkun) return rcLkDo(el, "unlock", rows.filter(r => r.br === el.dataset.lkun));
+});
 function vRecap() {
   if (!BATCHES.includes(S.stkBatch)) S.stkBatch = defaultBatch(BATCHES.slice().reverse());
   const opt = (v, l, cur) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(l)}</option>`;
@@ -666,7 +727,7 @@ function vRecap() {
       <span style="flex:1"></span>
       ${inp0 ? (() => { const lk = rcLockedOf(inp0.id), hf = canDeletePay();
         return `<button class="btn" id="rcCopy">Salin tabel</button>${lk ? `<span class="pill late" title="Dikunci ${esc(lk.lockedBy || "")}">🔒 Terkunci</span>` : ""}
-        ${hf ? (lk ? '<button class="btn" id="rcUnlock">🔓 Buka kunci</button>' : '<button class="btn" id="rcLock">🔒 Lock recap</button>') : ""}
+        <button class="btn" id="rcLockAll" title="Status kunci Cost Recap semua branch batch ini${hf ? "; lock / unlock" : ""}">${lk ? "🔒" : "🔓"} Kunci recap</button>
         <button class="btn pri" id="rcSave" ${S.canWrite && !lk ? "" : "disabled"}${lk ? ' title="Recap terkunci"' : ""}>Simpan recap</button>`; })() : ""}
     </div></section>`;
   if (!S.branch) return head + '<section class="panel"><div class="empty">Pilih branch dulu untuk melihat recap cost.</div></section>';
