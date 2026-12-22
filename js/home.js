@@ -16,7 +16,8 @@ const BRANCH_LOC = {
 };
 
 /* ---- grafik SVG kecil ---- */
-const C = { reg: "#1d7448", bulk: "#e8a33d", pay: "#2f6fb0", grid: "#dce5de", muted: "#6b7d72" };
+const hgLeaf = () => (document.body.dataset.bisnis === "BK" ? "#2f6fd1" : "#1d7448");   // warna "baik/lunas" per brand (Bekelin tanpa hijau)
+const C = { get reg() { return hgLeaf(); }, bulk: "#e8a33d", pay: "#2f6fb0", grid: "#dce5de", muted: "#6b7d72" };
 const hdRp = v => { v = +v || 0; const a = Math.abs(v); return a >= 1e9 ? (v / 1e9).toLocaleString("id-ID", { maximumFractionDigits: 1 }) + " M" : a >= 1e6 ? (v / 1e6).toLocaleString("id-ID", { maximumFractionDigits: 1 }) + " jt" : a >= 1e3 ? Math.round(v / 1e3).toLocaleString("id-ID") + " rb" : fmt(v); };
 function gauge(pct, label, sub, color) {
   pct = Math.max(0, Math.min(100, pct || 0)); const a = Math.PI * (1 - pct / 100), r = 52, cx = 70, cy = 66;
@@ -202,7 +203,7 @@ function homeCostCalc(batches, data) {
 const pctS = v => v == null ? "—" : (v * 100).toLocaleString("id-ID", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%";
 const rpBox = v => v == null ? "—" : rp(Math.round(v));
 const ST_LBL = { over: "Over Budget", ok: "On Budget", "": "Belum lengkap" };
-const ST_COL = { over: "#d64545", ok: "#1d7448", "": "#b9c6bd" };
+const ST_COL = { over: "#d64545", get ok() { return hgLeaf(); }, "": "#b9c6bd" };
 
 /* ---- peta: seluruh Indonesia, bisa zoom & geser, tombol layar penuh ---- */
 const mapView = () => S.hMap || { x: 0, y: 0, w: MAP.W, h: MAP.H };
@@ -300,7 +301,7 @@ function vHomeCost() {
   const unknown = rowsAll.filter(r => !BRANCH_LOC[r.base]);
   // tren
   const T = TR.map(x => { const c = homeCostCalc(x.batches, data), y = pick(c) || {}; return { label: x.label, fc: y.fcBox || 0, tg: y.target || 0, act: y.actBox || 0, box: y.box || 0 }; });
-  const pctGauge = (v, label, sub, bad) => gauge(v == null ? 0 : v * 100, label, sub, v == null ? C.grid : bad ? "#d64545" : "#1d7448");
+  const pctGauge = (v, label, sub, bad) => gauge(v == null ? 0 : v * 100, label, sub, v == null ? C.grid : bad ? "#d64545" : hgLeaf());
   h += `<div class="hd-grid">
     <div class="hd-col">
       <section class="panel hd-card"><header><h2>Indikator utama · Cost</h2><span class="hint">${esc(P.label)} · ${esc(hb || "semua branch")}</span></header>
@@ -326,7 +327,7 @@ function vHomeCost() {
     <div class="hd-col">
       <section class="panel hd-card"><header><h2>Persentase biaya</h2><span class="hint">÷ avg price</span></header>
         <div class="hd-gauges">${pctGauge(X.pFc, "% Food cost", X.fcBox != null ? rpBox(X.fcBox) + "/box" : "—", X.status === "over")}${gauge(X.pCost == null ? 0 : X.pCost * 100, "% Cost", X.actBox != null ? rpBox(X.actBox) + "/box" : "—", X.pCost == null ? C.grid : C.pay)}</div></section>
-      <section class="panel hd-card"><header><h2>Food cost vs actual cost vs target</h2><span class="hint">per box · ${P.per === "month" ? "per bulan" : "per batch"}</span></header>${T.length ? lines3(T.map(x => x.label), [["Food cost/box", "#1d7448", T.map(x => x.fc)], ["Actual cost/box", "#e8a33d", T.map(x => x.act)], ["Target cost/box", "#d64545", T.map(x => x.tg), 1]]) : '<div class="empty">Belum ada data.</div>'}</section>
+      <section class="panel hd-card"><header><h2>Food cost vs actual cost vs target</h2><span class="hint">per box · ${P.per === "month" ? "per bulan" : "per batch"}</span></header>${T.length ? lines3(T.map(x => x.label), [["Food cost/box", hgLeaf(), T.map(x => x.fc)], ["Actual cost/box", "#e8a33d", T.map(x => x.act)], ["Target cost/box", "#d64545", T.map(x => x.tg), 1]]) : '<div class="empty">Belum ada data.</div>'}</section>
       <section class="panel hd-card"><header><h2>Trend box</h2><span class="hint">box HG · ${P.per === "month" ? "per bulan" : "per batch"}</span></header>${T.length ? colBars(T.map(x => x.label), T.map(x => x.box), "Total box", "#2f6fb0") : '<div class="empty">Belum ada data.</div>'}</section>
     </div>
   </div>
@@ -365,9 +366,9 @@ function vHomePo() {
   // peta
   const maxB = Math.max(...brRows.map(r => r.a + r.b), 1);
   const pins = mapPinsHtml(Object.keys(BRANCH_LOC).filter(k => !homeBranch() || k === homeBranch()).map(k => { const d = br.get(k) || { a: 0, b: 0, sisa: 0 }, v = d.a + d.b;
-    return { k, r: v ? 7 + 13 * Math.sqrt(v / maxB) : 5, color: v ? (d.sisa ? "#e8a33d" : "#1d7448") : "#b9c6bd", sub: v ? hdRp(v) : "",
+    return { k, r: v ? 7 + 13 * Math.sqrt(v / maxB) : 5, color: v ? (d.sisa ? "#e8a33d" : hgLeaf()) : "#b9c6bd", sub: v ? hdRp(v) : "",
       tip: `${k} · Nilai PO ${rp(v)} (Regular ${rp(d.a)} · Bulk ${rp(d.b)})\nDibayar ${rp(d.paid || 0)} · Belum dibayar ${rp(d.sisa)} · Reject ${rp(d.rej || 0)}` }; }));
-  const map = mapFrame(pins, [["#1d7448", "Lunas"], ["#e8a33d", "Ada belum dibayar"], ["#b9c6bd", "Belum ada PO"]], "Peta nilai PO per branch");
+  const map = mapFrame(pins, [[hgLeaf(), "Lunas"], ["#e8a33d", "Ada belum dibayar"], ["#b9c6bd", "Belum ada PO"]], "Peta nilai PO per branch");
   const unknown = brRows.filter(r => !BRANCH_LOC[r.label] && r.label !== "Tanpa branch");
   const opt = (v, l, c) => `<option value="${esc(v)}" ${v === c ? "selected" : ""}>${esc(l)}</option>`;
   S.hmCtx = { from: mFrom, to: mTo, branch: homeBranch(), kind: "" };
@@ -389,7 +390,7 @@ function vHomePo() {
         ${map}
         ${unknown.length ? `<p class="hint" style="padding:0 16px">Belum ada lokasi di peta: ${unknown.map(r => esc(r.label)).join(", ")}</p>` : ""}</section>
       <section class="panel hd-card"><header><h2>Status PO Warehouse</h2><span class="hint">${S.hst.loading && !S.hst.data ? "Memuat…" : stTotal.toLocaleString("id-ID") + " PO sejak 1 Nov" + (scope === "all" ? "" : " · " + esc(monthLabel(period())))}</span></header>
-        <div class="hd-rings" style="grid-template-columns:repeat(3,1fr)">${ring(st["Open"] || 0, stTotal, "Open", "#8a9a90")}${ring(st["In Progress"] || 0, stTotal, "In Progress", "#e8a33d")}${ring(st["Closed"] || 0, stTotal, "Closed", "#1d7448")}</div></section>
+        <div class="hd-rings" style="grid-template-columns:repeat(3,1fr)">${ring(st["Open"] || 0, stTotal, "Open", "#8a9a90")}${ring(st["In Progress"] || 0, stTotal, "In Progress", "#e8a33d")}${ring(st["Closed"] || 0, stTotal, "Closed", hgLeaf())}</div></section>
     </div>
     <div class="hd-col">
       <section class="panel hd-card"><header><h2>Kesehatan proses</h2></header>

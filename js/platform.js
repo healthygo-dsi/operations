@@ -22,6 +22,7 @@
   // bisnis aktif (HG / BK / ALL). Dikirim ke database lewat header x-bisnis; ganti bisnis = muat ulang halaman.
   const BIS_LIST = ["HG", "BK"];
   let BIS = "HG"; try { const v = sessionStorage.getItem("hg_bisnis"); if (v && BIS_LIST.includes(v)) BIS = v; } catch { }
+  try { document.body.dataset.bisnis = BIS; } catch { }
   window.HG_BISNIS = { cur: BIS, list: BIS_LIST, set(v) { try { sessionStorage.setItem("hg_bisnis", v); } catch { } location.reload(); } };
   // tabel dimuat untuk semua bisnis (Main Dashboard & Laporan lintas bisnis); proses dipisah di aplikasi per bisnis aktif
   const bisOk = () => true;
@@ -362,6 +363,7 @@
     async payInvoiceSet(rows) { return q(rpcB("hg_pay_invoice_set", { p_rows: rows })); },
     async bankList() { let all = [], off = 0; for (;;) { const r = (await q(sb.from("supplier_banks").select("*").order("supplier").order("id").range(off, off + 999))) || []; all = all.concat(r); if (r.length < 1000) break; off += 1000; } return all; },
     async bankSave(rows) { return q(rpcB("hg_supplier_bank_save", { p_rows: rows })); },
+    async supplierNames() { return (await q(rpcB("hg_supplier_names"))) || []; },
     async bankDelete(id) { return q(rpcB("hg_supplier_bank_delete", { p_id: id })); },
     async setArrival(items, payType) { return q(rpcB("hg_set_arrival", { p_items: items, p_pay_type: payType || "Full Payment" })); },
     async poPayInfo(noPo) { return (await q(rpcB("hg_po_pay_info", { p_no_po: noPo }))) || {}; },

@@ -113,6 +113,7 @@ function applyBisSelect() {
   sel.innerHTML = Object.entries(BISNIS).map(([k, l]) => o(k, l)).join("");
   sel.title = "Brand yang sedang diproses. Main Dashboard dan Laporan punya filter brand sendiri.";
   document.body.dataset.bisnis = curBis();
+  const lg = document.querySelector(".brand-logo"); if (lg) { const bk = curBis() === "BK"; lg.src = bk ? "img/logo-bekelin.png" : "img/logo-hg-putih.png"; lg.alt = bk ? "Bekelin – Hari-hari di Bekelin" : "HealthyGo – your go-to healthy friend"; }
 }
 document.addEventListener("change", e => { if (e.target.id !== "bisSel") return; const v = e.target.value; if (v === curBis()) return;
   window.HG_BISNIS.set(v); });
@@ -618,7 +619,7 @@ function setBankTab() {
     && (!q || [b.kode, b.kategori, b.supplier, b.account_name, b.account_no, b.bank].join(" ").toLowerCase().includes(q)));
   const pg = paged("bank", list), ed = canBank();
   const o = (v, l) => `<option value="${v}" ${st.st === v ? "selected" : ""}>${l}</option>`;
-  return `<section class="panel"><header><h2>Rekening supplier</h2><span class="hint">${S.banks ? fmt(S.banks.filter(b => b.active).length) + " aktif dari " + fmt(S.banks.length) + " rekening" : "memuat…"} · dipilih Finance saat approve pembayaran</span>
+  return bankMissingPanel(ed) + `<section class="panel"><header><h2>Rekening supplier</h2><span class="hint">${S.banks ? fmt(S.banks.filter(b => b.active).length) + " aktif dari " + fmt(S.banks.length) + " rekening" : "memuat…"} · dipilih Finance saat approve pembayaran</span>
       ${ed ? `<button class="btn" id="bkImport">Import CSV</button><input type="file" id="bkFile" accept=".csv,text/csv" hidden>` : ""}<button class="btn" id="bkExport">Download CSV</button>${ed ? '<button class="btn pri" data-bkedit="">+ Rekening baru</button>' : ""}</header>
     <div class="body row" style="gap:12px;flex-wrap:wrap"><span class="row" style="gap:6px;flex:1"><label for="bkQ" class="muted">Cari</label><input type="search" id="bkQ" value="${esc(st.q)}" placeholder="Supplier, nama / no rekening, kode" style="flex:1;min-width:200px"></span>
       <span class="row" style="gap:6px"><label for="bkSt" class="muted">Status</label><select id="bkSt">${o("aktif", "Aktif")}${o("nonaktif", "Tidak aktif")}${o("semua", "Semua")}</select></span></div>
@@ -721,3 +722,33 @@ document.addEventListener("input", e => {
   if (e.target.id !== "bkQ") return; bankState().q = e.target.value; clearTimeout(S.bkT);
   S.bkT = setTimeout(() => { const pos = e.target.selectionStart; render(); const n = $("#bkQ"); if (n) { n.focus(); if (pos != null) n.setSelectionRange(pos, pos); } }, 300);
 });
+
+// supplier yang ada di data PO/GR (180 hari terakhir) tetapi belum punya rekening aktif: bisa langsung diisi di sini
+function bankMissingPanel(ed) {
+  if (S.supNames === undefined && S.db && S.db.supplierNames) { S.supNames = null; S.db.supplierNames().then(r => { S.supNames = r; render(); }).catch(() => { S.supNames = []; render(); }); }
+  if (!S.supNames || !S.banks) return `<section class="panel"><header><h2>Supplier belum punya rekening</h2><span class="hint">memuat…</span></header></section>`;
+  const act = S.banks.filter(b => b.active), miss = S.supNames.filter(([n]) => !act.some(b => bankMatch(n, b)));
+  const st = bankState(), q = (st.mq || "").toLowerCase(), list = miss.filter(([n]) => !q || n.toLowerCase().includes(q)), pg = paged("bankmiss", list), dr = S.bkMiss || (S.bkMiss = {});
+  const inp = (n, f, ph, w) => `<input data-bkm="${esc(n)}" data-f="${f}" value="${esc((dr[n] || {})[f] || "")}" placeholder="${ph}" style="width:${w}px"${ed ? "" : " disabled"}>`;
+  return `<section class="panel"><header><h2>Supplier belum punya rekening</h2><span class="hint">${fmt(miss.length)} supplier dari data PO/GR 180 hari terakhir · isi lalu klik Simpan</span></header>
+    ${miss.length ? `<div class="body row" style="gap:6px"><label for="bkMq" class="muted">Cari</label><input type="search" id="bkMq" value="${esc(st.mq || "")}" placeholder="Nama supplier" style="flex:1;max-width:320px"></div>
+    <div class="tw"><table><thead><tr><th>Supplier</th><th>PO terakhir</th><th>Nama rekening</th><th>No rekening *</th><th>Bank</th><th></th></tr></thead><tbody>${pg.rows.map(([n, c, d]) => `<tr>
+      <td><b>${esc(n)}</b><div class="hint">${fmt(c)} baris PO/GR</div></td><td style="white-space:nowrap">${d ? fmtDate(d) : "—"}</td>
+      <td>${inp(n, "an", "Nama pemilik", 170)}</td><td>${inp(n, "no", "Nomor rekening", 150)}</td><td>${inp(n, "bank", "mis. BCA", 90)}</td>
+      <td class="n">${ed ? `<button class="btn sm pri" data-bkmsave="${esc(n)}">Simpan</button>` : ""}</td></tr>`).join("")}</tbody></table></div>${pg.pager}`
+      : '<div class="empty">Semua supplier di data PO/GR sudah punya rekening.</div>'}</section>`;
+}
+async function bankMissSave(btn) {
+  const n = btn.dataset.bkmsave, d = (S.bkMiss || {})[n] || {};
+  if (!String(d.no || "").trim()) return toast("Isi nomor rekening " + n + ".");
+  btn.disabled = true;
+  try { await S.db.bankSave([{ supplier: n, account_name: (d.an || "").trim() || n, account_no: d.no.trim(), bank: (d.bank || "").trim(), active: true }]);
+    delete S.bkMiss[n]; toast("Rekening " + n + " tersimpan."); banksLoad(true); }
+  catch (e) { btn.disabled = false; toast(e.message || writeMsg(e)); }
+}
+document.addEventListener("input", e => {
+  const el = e.target;
+  if (el.dataset && el.dataset.bkm !== undefined) { const m = S.bkMiss || (S.bkMiss = {}); (m[el.dataset.bkm] = m[el.dataset.bkm] || {})[el.dataset.f] = el.value; return; }
+  if (el.id === "bkMq") { bankState().mq = el.value; clearTimeout(S.bkT2); S.bkT2 = setTimeout(() => { const pos = el.selectionStart; render(); const x = $("#bkMq"); if (x) { x.focus(); if (pos != null) x.setSelectionRange(pos, pos); } }, 300); }
+});
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-bkmsave]"); if (b) bankMissSave(b); });

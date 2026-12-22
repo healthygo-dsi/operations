@@ -309,13 +309,14 @@ function banksLoad(force) {
   S.banksLoading = true;
   S.db.bankList().then(r => { S.banks = r; }).catch(() => { S.banks = S.banks || []; }).finally(() => { S.banksLoading = false; if (typeof whModalOpen === "function" && whModalOpen()) whRenderModal(); else render(); });
 }
+// rekening milik supplier: nama dinormalisasi (tanpa PT/CV/UD/Toko, spasi, tanda baca) lalu saling memuat
+const bankMatch = (sup, b) => { const a = supNorm(sup), n = supNorm(b.supplier); return !!a && !!n && (n.includes(a) || a.includes(n)); };
 function bankOpts(t, cur) {
-  const list = (S.banks || []).filter(b => b.active || String(b.id) === String(cur)), sup = supNorm(who_(t));
-  const mine = sup ? list.filter(b => { const n = supNorm(b.supplier); return n && (n.includes(sup) || sup.includes(n)); }) : [];
-  const rest = list.filter(b => !mine.includes(b));
-  const o = b => `<option value="${b.id}" ${String(b.id) === String(cur) ? "selected" : ""}>${esc(b.supplier + " — " + bankLabel(b))}</option>`;
-  return `<option value="">${S.banks ? "— pilih rekening —" : "memuat…"}</option>${mine.length ? `<optgroup label="Rekening ${esc(who_(t))}">${mine.map(o).join("")}</optgroup>` : ""}
-    <option value="cash" ${cur === "cash" ? "selected" : ""}>Tanpa transfer (tunai / marketplace)</option>${rest.length ? `<optgroup label="Semua rekening">${rest.map(o).join("")}</optgroup>` : ""}`;
+  const list = (S.banks || []).filter(b => b.active || String(b.id) === String(cur));
+  const mine = list.filter(b => bankMatch(who_(t), b) || String(b.id) === String(cur));
+  const o = b => `<option value="${b.id}" ${String(b.id) === String(cur) ? "selected" : ""}>${esc(bankLabel(b))}</option>`;
+  return `<option value="">${!S.banks ? "memuat…" : mine.length ? "— pilih rekening —" : "— belum ada rekening supplier ini —"}</option>${mine.map(o).join("")}
+    <option value="cash" ${cur === "cash" ? "selected" : ""}>Tanpa transfer (tunai / marketplace)</option>`;
 }
 // nilai draft invoice per GR (default: yang sudah tersimpan)
 function invDraft(t) {
@@ -354,7 +355,7 @@ function whDecideHtml(noPo, nobuks) {
       <td>${ok ? `<input type="date" data-whpaydate="${esc(t.id)}" value="${esc(dr.date || "")}" min="${todayStr()}" aria-label="Tanggal bayar ${esc(t.whGr)}">` : (() => { const lp = S.txns.filter(x => x.refId === t.id).sort((a, b) => b.date.localeCompare(a.date))[0]; return lp ? fmtDate(lp.date) + `<div class="hint">${esc(lp.no)}</div>` : "—"; })()}</td>
       ${(() => { const v = invDraft(t); return ok ? `<td><input type="date" data-whidt="${esc(t.id)}" value="${esc(v.idt)}" aria-label="Tgl invoice ${esc(t.whGr)}"></td>
       <td><input data-whino="${esc(t.id)}" value="${esc(v.ino)}" placeholder="No invoice" style="width:130px" aria-label="No invoice ${esc(t.whGr)}"></td>
-      <td><select data-whbank="${esc(t.id)}" style="width:210px" aria-label="Rekening ${esc(t.whGr)}">${bankOpts(t, v.bank)}</select></td>`
+      <td><select data-whbank="${esc(t.id)}" style="width:210px" aria-label="Rekening ${esc(t.whGr)}">${bankOpts(t, v.bank)}</select>${S.banks && !(S.banks || []).some(b => b.active && bankMatch(who_(t), b)) ? `<div class="hint">Isi rekening ${esc(who_(t) || "supplier")} di Settings › Rekening Supplier</div>` : ""}</td>`
         : `<td style="white-space:nowrap">${t.invoiceDate ? fmtDate(t.invoiceDate) : "—"}</td><td>${esc(t.invoiceNo || "—")}</td><td class="wrap">${esc(t.payBank || "—")}</td>`; })()}
       <td>${ok || (t.rejected && canEd(t)) ? `<input data-whnote="${esc(t.id)}" value="${esc(dr.note !== undefined ? dr.note : t.payNote || "")}" placeholder="Wajib bila ada selisih" style="width:160px" aria-label="Keterangan ${esc(t.no)}">` : esc(t.payNote || "")}</td>
       <td style="white-space:nowrap">${ok && kindOf(t) === "bulk" ? `<button class="btn sm" data-whfinsave="${esc(t.id)}">Simpan harga final</button> <button class="btn sm pri" data-whcicil="${esc(t.id)}">Bayar cicilan</button> <button class="btn sm" data-whappr="${esc(t.id)}" ${dr.date ? "" : 'disabled title="Isi tanggal bayar dulu"'}>Lunasi sisa</button>`
