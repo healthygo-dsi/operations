@@ -268,7 +268,7 @@ function whRenderModal() {
     else if (missing > 0 && canClose && (S.wh.items[noPo] || []).some(x => !x.settled)) h += `<div class="formfoot" style="margin-top:10px"><span class="sum">${missing} item belum ber-GR. Bila semua sisa item batal dikirim, Tutup PO: item yang belum lunas jadi Reject.</span>
       <input id="whCloseNote" placeholder="Alasan (mis. supplier batal kirim)" style="width:240px"><button class="btn" id="whClosePo">Tutup PO</button></div>`;
   }
-  h += `<p class="hint">${mode === "payment" ? "Tiap GR bisa dibayar begitu punya tanggal kedatangan (dari API), walau item PO lain belum datang. Isi Tanggal bayar dulu (wajib), lalu Regular: cek nominal final (otomatis nilai GR; ubah bila ada diskon supplier) dan Approve, atau Reject dengan alasan. Bulk: ubah nominal final lalu Simpan harga final, kemudian Bayar cicilan (nominal bebas) atau Lunasi sisa. Kode bayar otomatis OUT + kode bisnis + tahun bulan + urut (mis. OUTHG2612001). PO Closed setelah semua GR lunas atau di-reject dan semua item ber-GR; bila sisa item batal dikirim, klik Tutup PO." : "GR dari API Warehouse otomatis menjadi Purchase. Tanggal kedatangan otomatis dari tanggal terima di sistem Warehouse (API); GR yang sudah punya tanggal kedatangan masuk direct cost (Cost Recap). Item Packaging & Non Food, Asset & Equipment, serta PO branch DC masuk Bulk Order."}</p><span class="err" id="fErr" role="alert"></span>`;
+  h += `<p class="hint">${mode === "payment" ? "Tiap GR bisa dibayar begitu punya tanggal kedatangan (dari API), walau item PO lain belum datang. Isi Tgl bayar, Tgl invoice, No invoice, dan Rekening (wajib), lalu Regular: cek nominal final (otomatis nilai GR; ubah bila ada diskon supplier, keterangan wajib bila beda) dan Approve, atau Reject dengan alasan. Bulk: ubah nominal final lalu Simpan harga final, kemudian Bayar cicilan (nominal bebas) atau Lunasi sisa. Kode bayar otomatis OUT + kode brand + tahun bulan + urut (mis. OUTHG2612001). PO Closed setelah semua GR lunas atau di-reject dan semua item ber-GR; bila sisa item batal dikirim, klik Tutup PO." : "GR dari API Warehouse otomatis menjadi Purchase. Tanggal kedatangan otomatis dari tanggal terima di sistem Warehouse (API); GR yang sudah punya tanggal kedatangan masuk direct cost (Cost Recap). Item Packaging & Non Food, Asset & Equipment, serta PO branch DC masuk Bulk Order."}</p><span class="err" id="fErr" role="alert"></span>`;
   $("#mBody").innerHTML = h;
 }
 
@@ -301,12 +301,48 @@ async function whQuickPay(t, amount, payDate) {
   await S.db.collection("txns").add(doc);
   return doc.no;
 }
+// Rekening supplier (Settings › Rekening Supplier): dimuat sekali, dipilih saat approve
+const bankLabel = b => (b.account_name + " · " + b.account_no + (b.bank ? " (" + b.bank + ")" : "")).trim();
+const supNorm = s => String(s || "").toLowerCase().replace(/\b(pt|cv|ud|toko|tk|pd)\b\.?/g, "").replace(/[^a-z0-9]/g, "");
+function banksLoad(force) {
+  if ((S.banks && !force) || S.banksLoading || !S.db || !S.db.bankList) return;
+  S.banksLoading = true;
+  S.db.bankList().then(r => { S.banks = r; }).catch(() => { S.banks = S.banks || []; }).finally(() => { S.banksLoading = false; if (typeof whModalOpen === "function" && whModalOpen()) whRenderModal(); else render(); });
+}
+function bankOpts(t, cur) {
+  const list = (S.banks || []).filter(b => b.active || String(b.id) === String(cur)), sup = supNorm(who_(t));
+  const mine = sup ? list.filter(b => { const n = supNorm(b.supplier); return n && (n.includes(sup) || sup.includes(n)); }) : [];
+  const rest = list.filter(b => !mine.includes(b));
+  const o = b => `<option value="${b.id}" ${String(b.id) === String(cur) ? "selected" : ""}>${esc(b.supplier + " — " + bankLabel(b))}</option>`;
+  return `<option value="">${S.banks ? "— pilih rekening —" : "memuat…"}</option>${mine.length ? `<optgroup label="Rekening ${esc(who_(t))}">${mine.map(o).join("")}</optgroup>` : ""}
+    <option value="cash" ${cur === "cash" ? "selected" : ""}>Tanpa transfer (tunai / marketplace)</option>${rest.length ? `<optgroup label="Semua rekening">${rest.map(o).join("")}</optgroup>` : ""}`;
+}
+// nilai draft invoice per GR (default: yang sudah tersimpan)
+function invDraft(t) {
+  const dr = S.wh.payDraft[t.id] || {};
+  let bank = dr.bank;
+  if (bank === undefined && t.payBank) bank = /^Tanpa transfer/.test(t.payBank) ? "cash" : String(((S.banks || []).find(b => bankLabel(b) === t.payBank) || {}).id || "");
+  return { ino: dr.ino !== undefined ? dr.ino : t.invoiceNo || "", idt: dr.idt !== undefined ? dr.idt : t.invoiceDate || "", bank: bank || "" };
+}
+const invSaved = t => !!(t.invoiceNo && t.invoiceDate && t.payBank);
+// simpan data invoice bila belum tersimpan / berubah; error bila belum lengkap
+async function invEnsure(t) {
+  const v = invDraft(t);
+  if (!v.ino.trim()) throw new Error("isi No invoice");
+  if (!v.idt) throw new Error("isi Tgl invoice");
+  if (!v.bank) throw new Error("pilih rekening");
+  const lbl = v.bank === "cash" ? "Tanpa transfer (tunai / marketplace)" : bankLabel((S.banks || []).find(b => String(b.id) === v.bank) || { account_name: "", account_no: "" });
+  if (invSaved(t) && t.invoiceNo === v.ino.trim() && t.invoiceDate === v.idt && t.payBank === lbl) return;
+  await S.db.payInvoiceSet([{ purchase_id: t.id, invoice_no: v.ino.trim(), invoice_date: v.idt, ...(v.bank === "cash" ? { cash: true } : { bank_id: Number(v.bank) }) }]);
+  t.invoiceNo = v.ino.trim(); t.invoiceDate = v.idt; t.payBank = lbl;
+}
 // Finance: nominal final + Approve / Reject per purchase
 function whDecideHtml(noPo, nobuks) {
   const recs = nobuks.flatMap(nb => whRecords(noPo, nb)).filter(t => t.arrival !== undefined);
   if (!recs.length) return "";
   const canEd = t => canEditType("billpay", kindOf(t));
-  let h = `<h3 style="font-size:14px">Approve / Reject pembayaran</h3><p class="hint" style="margin:0 0 6px">Approve hanya bisa setelah Tanggal bayar diisi (hari ini atau setelahnya, tidak bisa mundur).</p><div class="tw"><table><thead><tr><th>No GR</th><th>Purchase</th><th class="n">Tagihan (Rp)</th><th class="n">Nominal final (Rp)</th><th>Tanggal bayar *</th><th>Catatan</th><th></th><th class="n">Dibayar / Sisa</th><th>Status</th></tr></thead><tbody>`;
+  banksLoad();
+  let h = `<h3 style="font-size:14px">Approve / Reject pembayaran</h3><p class="hint" style="margin:0 0 6px">Isi Tgl bayar (hari ini atau setelahnya), Tgl invoice, No invoice, dan Rekening, lalu klik Approve. Keterangan wajib diisi bila nominal final beda dengan tagihan. Bulk: data invoice diisi sekali per GR untuk semua cicilan.</p><div class="tw"><table class="paytbl"><thead><tr><th>No GR</th><th>Purchase</th><th class="n">Tagihan (Rp)</th><th class="n">Nominal final (Rp)</th><th>Tgl bayar *</th><th>Tgl invoice *</th><th>No invoice *</th><th>Rekening *</th><th>Keterangan</th><th></th><th class="n">Dibayar / Sisa</th><th>Status</th></tr></thead><tbody>`;
   for (const t of recs) {
     const paid = paidFor(t.id), done = isPaid(t), ok = canPayPO(t) && canEd(t), dr = S.wh.payDraft[t.id] || {};
     const fin = dr.fin !== undefined ? dr.fin : moneyFmt(payTarget(t));
@@ -316,7 +352,11 @@ function whDecideHtml(noPo, nobuks) {
       <td class="n">${t.bill != null && round(t.bill) !== round(num(t.total)) ? `<b>${fmt(t.bill)}</b><div class="hint">nilai GR ${fmt(t.total)}; tanpa item reject / qty lebih</div>` : fmt(t.total)}</td>
       <td class="n">${ok || (t.rejected && canEd(t)) ? `<input class="money" inputmode="numeric" data-whfin="${esc(t.id)}" value="${esc(fin)}" style="width:120px;text-align:right" aria-label="Nominal final ${esc(t.no)}">` : t.final != null ? fmt(t.final) : done ? fmt(kindOf(t) === "bulk" ? payTarget(t) : paid) : "—"}</td>
       <td>${ok ? `<input type="date" data-whpaydate="${esc(t.id)}" value="${esc(dr.date || "")}" min="${todayStr()}" aria-label="Tanggal bayar ${esc(t.whGr)}">` : (() => { const lp = S.txns.filter(x => x.refId === t.id).sort((a, b) => b.date.localeCompare(a.date))[0]; return lp ? fmtDate(lp.date) + `<div class="hint">${esc(lp.no)}</div>` : "—"; })()}</td>
-      <td>${ok || (t.rejected && canEd(t)) ? `<input data-whnote="${esc(t.id)}" value="${esc(dr.note !== undefined ? dr.note : t.payNote || "")}" placeholder="Catatan (opsional)" style="width:150px" aria-label="Catatan ${esc(t.no)}">` : esc(t.payNote || "")}</td>
+      ${(() => { const v = invDraft(t); return ok ? `<td><input type="date" data-whidt="${esc(t.id)}" value="${esc(v.idt)}" aria-label="Tgl invoice ${esc(t.whGr)}"></td>
+      <td><input data-whino="${esc(t.id)}" value="${esc(v.ino)}" placeholder="No invoice" style="width:130px" aria-label="No invoice ${esc(t.whGr)}"></td>
+      <td><select data-whbank="${esc(t.id)}" style="width:210px" aria-label="Rekening ${esc(t.whGr)}">${bankOpts(t, v.bank)}</select></td>`
+        : `<td style="white-space:nowrap">${t.invoiceDate ? fmtDate(t.invoiceDate) : "—"}</td><td>${esc(t.invoiceNo || "—")}</td><td class="wrap">${esc(t.payBank || "—")}</td>`; })()}
+      <td>${ok || (t.rejected && canEd(t)) ? `<input data-whnote="${esc(t.id)}" value="${esc(dr.note !== undefined ? dr.note : t.payNote || "")}" placeholder="Wajib bila ada selisih" style="width:160px" aria-label="Keterangan ${esc(t.no)}">` : esc(t.payNote || "")}</td>
       <td style="white-space:nowrap">${ok && kindOf(t) === "bulk" ? `<button class="btn sm" data-whfinsave="${esc(t.id)}">Simpan harga final</button> <button class="btn sm pri" data-whcicil="${esc(t.id)}">Bayar cicilan</button> <button class="btn sm" data-whappr="${esc(t.id)}" ${dr.date ? "" : 'disabled title="Isi tanggal bayar dulu"'}>Lunasi sisa</button>`
         : ok ? `<button class="btn sm pri" data-whappr="${esc(t.id)}" ${dr.date ? "" : 'disabled title="Isi tanggal bayar dulu"'}>Approve</button>`
         : t.rejected && canEd(t) ? `<button class="btn sm" data-whunrej="${esc(t.id)}">Batalkan reject</button>` : why ? `<span class="hint">${why}</span>` : ""}</td>
@@ -326,7 +366,7 @@ function whDecideHtml(noPo, nobuks) {
   const open = recs.filter(t => canPayPO(t) && canEd(t) && kindOf(t) === "single");
   const anyOk = recs.some(t => canPayPO(t) && canEd(t));
   if (anyOk) h += `<div class="formfoot"><span class="row" style="gap:6px"><label class="muted" for="whPayAll">Tanggal bayar untuk semua</label><input type="date" id="whPayAll" min="${todayStr()}"><button class="btn sm" id="whPayAllSet">Isi semua</button></span>
-    <span class="sum">${open.length ? open.length + " purchase Regular menunggu Finance" : ""}</span>${open.length > 1 ? '<button class="btn pri" id="whApprAll">Approve semua Regular</button>' : ""}</div>`;
+    <span class="sum">${open.length ? open.length + " purchase Regular menunggu Finance" : ""}</span></div>`;
   return h;
 }
 async function whApprove(btn, recs) {
@@ -338,7 +378,9 @@ async function whApprove(btn, recs) {
     if (!pdt) { errs.push(t.whGr + ": isi tanggal bayar"); continue; }
     if (pdt < todayStr()) { errs.push(t.whGr + ": tanggal bayar tidak boleh mundur (minimal hari ini)"); continue; }
     if (!(fin > 0)) { errs.push(t.whGr + ": isi nominal final"); continue; }
+    if (round(fin) !== round(num(t.bill ?? t.total)) && !note.trim()) { errs.push(t.whGr + ": isi keterangan selisih (nominal final " + fmt(fin) + " ≠ tagihan " + fmt(t.bill ?? t.total) + ")"); continue; }
     try {
+      await invEnsure(t);
       const bulk = kindOf(t) === "bulk", changed = round(fin) !== round(num(t.bill ?? t.total));
       if (bulk || changed || note) await S.db.payDecide([{ purchase_id: t.id, final: bulk || changed ? fin : null, reject: false, note }]);
       const amt = bulk ? Math.max(0, round(fin - paidFor(t.id))) : round(fin);
@@ -354,9 +396,11 @@ async function whSaveFinal(btn, t) {
   if (!t) return;
   const inp = document.querySelector(`#mBody [data-whfin="${CSS.escape(t.id)}"]`), fin = inp ? moneyVal(inp.value) : 0, note = (document.querySelector(`#mBody [data-whnote="${CSS.escape(t.id)}"]`) || {}).value || "";
   if (!(fin > 0)) { $("#fErr").textContent = "Isi nominal final " + t.whGr + "."; return; }
+  if (round(fin) !== round(num(t.bill ?? t.total)) && !note.trim()) { $("#fErr").textContent = "Isi keterangan selisih " + t.whGr + " (nominal final beda dengan tagihan)."; return; }
   if (round(fin) < round(paidFor(t.id))) { $("#fErr").textContent = "Harga final tidak boleh lebih kecil dari yang sudah dibayar (" + rp(paidFor(t.id)) + ")."; return; }
   btn.disabled = true;
-  try { await S.db.payDecide([{ purchase_id: t.id, final: round(fin) === round(num(t.bill ?? t.total)) && !note ? null : fin, reject: false, note }]); delete S.wh.payDraft[t.id]; toast("Harga final " + t.whGr + " disimpan: " + rp(fin) + "."); }
+  try { const v = invDraft(t); if (v.ino.trim() || v.idt || v.bank) await invEnsure(t);
+    await S.db.payDecide([{ purchase_id: t.id, final: round(fin) === round(num(t.bill ?? t.total)) && !note ? null : fin, reject: false, note }]); delete S.wh.payDraft[t.id]; toast("Harga final " + t.whGr + " disimpan: " + rp(fin) + "."); }
   catch (e) { $("#fErr").textContent = e.message || writeMsg(e); btn.disabled = false; return; }
   await new Promise(r => setTimeout(r, 700)); whLoad(true); whLoadStatus(true); whLoadItems(S.wh.openPo);
   if (whModalOpen()) whRenderModal();
@@ -403,7 +447,7 @@ async function whUnconfirm(btn) {
 // modal PO tetap segar saat data berubah (realtime konfirmasi / pembayaran)
 const whModalOpen = () => !$("#modal").hidden && S.wh.openPo && $("#mTitle").textContent === "PO Warehouse " + S.wh.openPo;
 const _whRender0 = render;
-render = function () { _whRender0.apply(this, arguments); if (S.db && S.txns.length) whLoadStatus(false); if (whModalOpen() && !document.activeElement?.matches?.("[data-whdate],#whPt,[data-whconv],[data-whfin],[data-whnote],[data-itnote],[data-whpaydate],#whPayAll")) whRenderModal(); };
+render = function () { _whRender0.apply(this, arguments); if (S.db && S.txns.length) whLoadStatus(false); if (whModalOpen() && !document.activeElement?.matches?.("[data-whdate],#whPt,[data-whconv],[data-whfin],[data-whnote],[data-itnote],[data-whpaydate],#whPayAll,[data-whidt],[data-whino],[data-whbank]")) whRenderModal(); };
 
 /* ---- padanan Branch API (Settings › Master Branch) ---- */
 function whBranchMapPanel() {
@@ -442,9 +486,9 @@ document.addEventListener("click", e => {
   if (el.dataset.whfinsave) return whSaveFinal(el, recOf(el.dataset.whfinsave));
   if (el.dataset.whcicil) { const t = recOf(el.dataset.whcicil); if (!t) return; const inp = document.querySelector(`#mBody [data-whfin="${CSS.escape(t.id)}"]`);
     if (inp && round(moneyVal(inp.value)) !== round(payTarget(t))) { $("#fErr").textContent = "Klik Simpan harga final dulu sebelum bayar cicilan."; return; }
-    closeModal(); return openForm("billpay", { refId: t.id }); }
+    el.disabled = true;
+    return invEnsure(t).then(() => { closeModal(); openForm("billpay", { refId: t.id }); }).catch(er => { $("#fErr").textContent = (er.message || writeMsg(er)) + " (data invoice diisi sekali per GR sebelum cicilan pertama)"; el.disabled = false; }); }
   if (el.id === "whClosePo" || el.id === "whReopen") return whClosePo(el, el.id === "whClosePo");
-  if (el.id === "whApprAll") return whApprove(el, [...document.querySelectorAll("#mBody [data-whappr]")].map(b => recOf(b.dataset.whappr)).filter(Boolean));
   if (el.id === "whLunasAll") return whLunas(el, whRecords(S.wh.openPo));
   if (el.dataset.whun) return whUnconfirm(el);
   if (el.id === "whReload") { whLoad(true); return; }
@@ -463,6 +507,7 @@ document.addEventListener("change", e => {
   if (e.target.dataset && e.target.dataset.whconv) S.wh.convDraft[e.target.dataset.whconv] = e.target.value;
   if (e.target.dataset && e.target.dataset.whfin) (S.wh.payDraft[e.target.dataset.whfin] = S.wh.payDraft[e.target.dataset.whfin] || {}).fin = e.target.value;
   if (e.target.dataset && e.target.dataset.whnote) (S.wh.payDraft[e.target.dataset.whnote] = S.wh.payDraft[e.target.dataset.whnote] || {}).note = e.target.value;
+  for (const [k, f] of [["whidt", "idt"], ["whino", "ino"], ["whbank", "bank"]]) if (e.target.dataset && e.target.dataset[k]) (S.wh.payDraft[e.target.dataset[k]] = S.wh.payDraft[e.target.dataset[k]] || {})[f] = e.target.value;
 });
 document.addEventListener("input", e => {
   if (e.target.id === "whQ") { S.wh.q = e.target.value; S.wh.pg = 1; clearTimeout(S.wh.qT);

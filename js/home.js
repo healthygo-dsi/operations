@@ -108,7 +108,7 @@ function homeBranchOpts(cur) {
   const list = (S.branchDocs || []).filter(b => b.active !== false && (!S.hBis || (b.bisnis || ["HG"]).includes(S.hBis))).map(b => b.name);
   return o("", "Semua branch") + list.map(b => o(b, b)).join("");
 }
-const homeBisSel = () => `<span class="row" style="gap:6px"><label for="hBis" class="muted">Bisnis</label><select id="hBis"><option value="">Semua bisnis</option>${Object.entries(BISNIS).map(([k, l]) => `<option value="${k}" ${S.hBis === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></span>`;
+const homeBisSel = () => `<span class="row" style="gap:6px"><label for="hBis" class="muted">Brand</label><select id="hBis"><option value="">Semua brand</option>${Object.entries(BISNIS).map(([k, l]) => `<option value="${k}" ${S.hBis === k ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></span>`;
 document.addEventListener("change", e => { if (e.target.id !== "hBis") return; S.hBis = e.target.value; S.hBranch = ""; render(); });
 const _homeRender0 = render;
 render = function () { _homeRender0.apply(this, arguments); const b = document.getElementById("branch"); if (b && b.closest(".period")) b.closest(".period").style.display = S.view === "home" ? "none" : ""; const tv = document.getElementById("hTv"); if (tv) tv.hidden = S.view !== "home"; };
@@ -193,7 +193,7 @@ function homeCostCalc(batches, data) {
   const rows = [...m.values()].map(fin);
   const T = fin(rows.reduce((t, x) => { ["box", "direct", "indirect", "mw", "out", "ret", "waste", "tgW", "tgBox", "avW", "avBox", "pakai", "nAudit", "nSys", "nRev", "revWait"].forEach(k => t[k] += x[k]); return t; },
     { branch: "Semua branch", box: 0, direct: 0, indirect: 0, mw: 0, out: 0, ret: 0, waste: 0, tgW: 0, tgBox: 0, avW: 0, avBox: 0, pakai: 0, nAudit: 0, nSys: 0, nRev: 0, revWait: 0 }));
-  // by(branch): per nama branch (gabungan bisnis bila mode Semua bisnis)
+  // by(branch): per nama branch (gabungan bisnis bila mode Semua brand)
   const by = br => { const rs = rows.filter(r => lc(r.base) === lc(br) || lc(r.branch) === lc(br)); if (rs.length <= 1) return rs[0];
     return fin(rs.reduce((t, x) => { ["box", "direct", "indirect", "mw", "out", "ret", "waste", "tgW", "tgBox", "avW", "avBox", "pakai", "nAudit", "nSys", "nRev", "revWait"].forEach(k => t[k] += x[k]); return t; },
       { branch: br, base: br, box: 0, direct: 0, indirect: 0, mw: 0, out: 0, ret: 0, waste: 0, tgW: 0, tgBox: 0, avW: 0, avBox: 0, pakai: 0, nAudit: 0, nSys: 0, nRev: 0, revWait: 0 })); };

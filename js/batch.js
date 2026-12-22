@@ -65,7 +65,8 @@ const BATCH_HOOKS = {
   dtBatch: () => { dtState().batch = ""; },
   pyBatch: () => { S.pyBatch = ""; if (S.wh) S.wh.pg = 1; },
   skBatch: y => { const l = BATCHES.filter(k => bYearOf(k) === +y), started = l.filter(k => (batchPeriod(k) || {}).start <= todayStr()); S.stkBatch = (started.length ? started : l).slice(-1)[0] || S.stkBatch; },
-  rcBatch: y => BATCH_HOOKS.skBatch(y)
+  rcBatch: y => BATCH_HOOKS.skBatch(y),
+  rpBatch: () => { rpState().batch = ""; S.rpSo = null; }
 };
 
 function hookBatches(db) {

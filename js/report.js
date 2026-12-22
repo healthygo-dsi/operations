@@ -14,7 +14,7 @@ document.addEventListener("change", e => { if (e.target.id !== "rpBis") return; 
 "use strict";
 
 const RP_MENUS = { single: "Regular Order", bulk: "Bulk Order", stok: "Stok", admin: "Administrator" };
-const RP_ALL = { single: { po: "PO per item (By PO)", purchase: "Purchase (By GR)", payment: "Payment", details: "Purchase Details (By GR)" }, bulk: { po: "PO per item (By PO)", purchase: "Purchase (By GR)", payment: "Payment", details: "Purchase Details (By GR)" }, stok: { movement: "Movement Stok" }, admin: { users: "Users" } };
+const RP_ALL = { single: { po: "PO per item (By PO)", payment: "Payment", details: "Purchase Details (By GR)" }, bulk: { po: "PO per item (By PO)", payment: "Payment", details: "Purchase Details (By GR)" }, stok: { movement: "Movement Stok" }, admin: { users: "Users" } };
 // status bayar purchase (GR): Paid / Dicicil / Unpaid / Reject, dan selisih invoice = nilai GR − dibayar (untuk yang lunas)
 const rpStatus = t => t.rejected ? "Reject" : isPaid(t) ? "Paid" : paidFor(t.id) > 0 ? "Dicicil" : "Unpaid";
 const rpPaid = t => round(t.paidDirect ? num(t.total) : paidFor(t.id));
@@ -36,12 +36,13 @@ function vReport() {
     <div class="body row" style="gap:14px;flex-wrap:wrap">
       <span class="row" style="gap:6px"><label for="rpMenu" class="muted">Menu</label><select id="rpMenu">${rpMenus().map(k => opt(k, RP_MENUS[k], r.menu)).join("")}</select></span>
       <span class="row" style="gap:6px"><label for="rpSub" class="muted">Sub menu</label><select id="rpSub">${Object.entries(RP_SUBS[r.menu]).map(([k, l]) => opt(k, l, r.sub)).join("")}</select></span>
-      ${isUser ? "" : `<span class="row" style="gap:6px"><label for="rpBis" class="muted">Bisnis</label><select id="rpBis"><option value="">Semua bisnis</option>${Object.entries(BISNIS).map(([k, l]) => opt(k, l, S.rpBis || "")).join("")}</select></span>
+      ${isUser ? "" : `<span class="row" style="gap:6px"><label for="rpBis" class="muted">Brand</label><select id="rpBis"><option value="">Semua brand</option>${Object.entries(BISNIS).map(([k, l]) => opt(k, l, S.rpBis || "")).join("")}</select></span>
       <span class="row" style="gap:6px"><label for="rpBranch" class="muted">Branch</label><select id="rpBranch">${rpBranchOpts()}</select></span>`}
       ${r.menu === "stok" && S.branch !== "DC" ? `<span class="row" style="gap:6px"><label for="stkSite" class="muted">Lokasi</label>${stkSiteSel()}</span>` : ""}
       <span class="row" style="gap:6px"><label for="rpFrom" class="muted">Dari tanggal</label><input type="date" id="rpFrom" value="${esc(r.from)}"></span>
       <span class="row" style="gap:6px"><label for="rpTo" class="muted">Sampai</label><input type="date" id="rpTo" value="${esc(r.to)}"></span>
       ${r.from || r.to ? '<button class="btn sm" id="rpClear">Kosongkan tanggal</button>' : ""}
+      ${isUser ? "" : `<span class="row" style="gap:6px">${batchPicker("rpBatch", r.batch || "", { all: true })}</span>`}
       <span style="flex:1"></span>
       <button class="btn pri" id="rpDownload">Download Excel</button>
     </div>
@@ -62,8 +63,9 @@ function reportData() {
     return { title, cols, rows, note: "Laporan User berisi semua akun; filter tanggal tidak dipakai" };
   }
   if (r.menu === "stok") return stokMoveData(r, title);
+  const bOk = k => bMatch(k, r.batch || "", S.byear.rpBatch);   // filter batch PO (Tahun / Batch)
   const mine = t => kindOf(t) === kind && bisMatch(t.bisnis, S.rpBis) && (!S.branch || t.branch === S.branch);
-  const bills = (S.txnsAll || S.txns).filter(t => t.type === "bill" && mine(t));
+  const bills = (S.txnsAll || S.txns).filter(t => t.type === "bill" && mine(t) && bOk(t.batch));
   const ot = t => t.orderType || "Bahan Baku";
   let cols, rows;
   if (r.sub === "po") {
@@ -71,33 +73,34 @@ function reportData() {
       ["Qty PO", "num", 10], ["Harga PO", "money", 12], ["Nilai PO", "money", 14], ["Qty GR", "num", 10], ["Paid", "money", 14], ["Unpaid", "money", 14], ["Reject", "money", 14], ["Selisih invoice", "money", 14],
       ["Status", "text", 10], ["Jenis reject", "text", 14], ["Alasan reject", "text", 30]];
     const key = JSON.stringify([kind, r.from, r.to, S.branch, S.rpBis || ""]);
-    if (S.rpPo && S.rpPo.key === key) rows = S.rpPo.rows.map(x => [x[0], x[1], x[2], bFull(x[3]) || x[3], ...x.slice(4)]);
+    if (S.rpPo && S.rpPo.key === key) rows = S.rpPo.rows.filter(x => bOk(x[3])).map(x => [x[0], x[1], x[2], bFull(x[3]) || x[3], ...x.slice(4)]);
     else { rows = []; if (!S.rpPoLoading && S.db.poItemReport) { S.rpPoLoading = key; S.db.poItemReport(r.from || "2026-11-01", r.to, S.branch, kind).then(x => { S.rpPo = { key, rows: x }; }).catch(e => { S.rpPo = { key, rows: [] }; toast(e.message || String(e)); }).finally(() => { S.rpPoLoading = ""; render(); }); } }
     return { title, cols, rows, note: `${S.branch || "Semua branch"} · tanggal PO ${r.from ? fmtDate(r.from) : "1 Nov 2026"} – ${r.to ? fmtDate(r.to) : "sekarang"} · sama dengan kartu By PO di dashboard`, loading: !!S.rpPoLoading };
   }
-  if (r.sub === "purchase") {
-    cols = [...(!S.rpBis ? [["Bisnis", "text", 10]] : []), ["Tanggal PO", "date", 12], ["No PO", "text", 22], ["No GR", "text", 26], ["Branch", "text", 14], ["Batch", "text", 10], ["Supplier", "text", 24], ["Jenis pembayaran", "text", 18], ...(bulk ? [["Tipe order", "text", 12]] : []),
-      ["Jumlah item", "num", 10], ["Nilai GR", "money", 14], ["Tagihan", "money", 14], ["Dibayar", "money", 14], ["Sisa", "money", 14], ["Selisih invoice", "money", 14], ["Status", "text", 10], ["Catatan Finance", "text", 24], ["Keterangan", "text", 30], ["Diinput oleh", "text", 20]];
-    rows = bills.filter(t => inRange(t.date, r)).sort((a, b) => (a.date || "").localeCompare(b.date || "") || (a.no || "").localeCompare(b.no || "")).map(t => [...(!S.rpBis ? [t.bisnis || "HG"] : []), t.date, poNo(t), t.whGr ? grNo(t) : "", t.branch || "", bFull(t.batch) || t.batch || "", who_(t), t.payType || "Full Payment", ...(bulk ? [ot(t)] : []),
-      (t.items || []).length, num(t.total), payTarget(t), rpPaid(t), outstanding(t), rpSelisih(t), rpStatus(t), t.payNote || "", t.memo || "", t.createdBy || ""]);
-  } else if (r.sub === "payment") {
+  if (r.sub === "payment") {
     const byId = new Map(bills.map(b => [b.id, b]));
-    cols = [...(!S.rpBis ? [["Bisnis", "text", 10]] : []), ["Tanggal payment", "date", 14], ["No Payment", "text", 15], ["Branch", "text", 14], ["Batch", "text", 10], ["No PO", "text", 22], ["No GR", "text", 26], ["Supplier", "text", 24], ["Jenis pembayaran", "text", 18], ...(bulk ? [["Tipe order", "text", 12]] : []),
-      ["Nilai GR", "money", 14], ["Jumlah dibayar", "money", 14], ["Selisih invoice", "money", 14], ["Status", "text", 10], ["Keterangan", "text", 30], ["Diinput oleh", "text", 20]];
-    rows = (S.txnsAll || S.txns).filter(t => t.type === "billpay" && mine(t) && inRange(t.date, r)).sort((a, b) => (a.date || "").localeCompare(b.date || "") || (a.no || "").localeCompare(b.no || "")).map(p => { const b = byId.get(p.refId) || S.txns.find(x => x.id === p.refId) || {};
-      return [...(!S.rpBis ? [p.bisnis || "HG"] : []), p.date, p.no, p.branch || "", bFull(p.batch) || p.batch || "", b.id ? poNo(b) : p.refNo || "", b.whGr ? grNo(b) : "", who_(p) || who_(b), p.payType || "Full Payment", ...(bulk ? [ot(b)] : []), num(b.total), num(p.total), b.id ? rpSelisih(b) : 0, b.id ? rpStatus(b) : "", p.memo || "", p.createdBy || ""]; });
+    cols = [...(!S.rpBis ? [["Brand", "text", 10]] : []), ["Tanggal payment", "date", 14], ["No Payment", "text", 15], ["Branch", "text", 14], ["Batch", "text", 10], ["No PO", "text", 22], ["No GR", "text", 26], ["Supplier", "text", 24], ["Jenis pembayaran", "text", 18], ...(bulk ? [["Tipe order", "text", 12]] : []),
+      ["Tgl PO", "date", 12], ["Tgl invoice", "date", 12], ["No invoice", "text", 18], ["Rekening", "text", 34],
+      ["Nilai GR", "money", 14], ["Nominal final", "money", 14], ["Jumlah dibayar", "money", 14], ["Selisih invoice", "money", 14], ["Keterangan selisih", "text", 30], ["Status", "text", 10], ["Keterangan", "text", 30], ["Diinput oleh", "text", 20]];
+    rows = (S.txnsAll || S.txns).filter(t => t.type === "billpay" && mine(t) && inRange(t.date, r) && bOk(t.batch || (byId.get(t.refId) || {}).batch)).sort((a, b) => (a.date || "").localeCompare(b.date || "") || (a.no || "").localeCompare(b.no || "")).map(p => { const b = byId.get(p.refId) || S.txns.find(x => x.id === p.refId) || {};
+      return [...(!S.rpBis ? [p.bisnis || "HG"] : []), p.date, p.no, p.branch || "", bFull(p.batch) || p.batch || "", b.id ? poNo(b) : p.refNo || "", b.whGr ? grNo(b) : "", who_(p) || who_(b), p.payType || "Full Payment", ...(bulk ? [ot(b)] : []),
+        b.date || "", b.invoiceDate || "", b.invoiceNo || "", b.payBank || "",
+        num(b.total), b.final != null ? num(b.final) : "", num(p.total), b.id ? rpSelisih(b) : 0, b.payNote || "", b.id ? rpStatus(b) : "", p.memo || "", p.createdBy || ""]; });
   } else {
-    cols = [...(!S.rpBis ? [["Bisnis", "text", 10]] : []), ["Tanggal PO", "date", 12], ["No PO", "text", 22], ["No GR", "text", 26], ["Branch", "text", 14], ["Batch", "text", 10], ["Status", "text", 10], ["Jenis pembayaran", "text", 18], ...(bulk ? [["Tipe order", "text", 12]] : []), ["Supplier", "text", 24],
+    cols = [...(!S.rpBis ? [["Brand", "text", 10]] : []), ["Tanggal PO", "date", 12], ["No PO", "text", 22], ["No GR", "text", 26], ["Branch", "text", 14], ["Batch", "text", 10], ["Status", "text", 10], ["Jenis pembayaran", "text", 18], ...(bulk ? [["Tipe order", "text", 12]] : []), ["Supplier", "text", 24],
       ["Kategori", "text", 16], ["SKU", "text", 14], ["Item name", "text", 28], ["Qty beli", "num", 10], ["UOM beli", "text", 9], ["Konversi", "num", 9], ["Qty", "num", 10], ["UOM", "text", 8],
-      ["Harga / UOM beli", "money", 14], ["Harga / UOM", "money", 14], ["Jumlah", "money", 14], ["Dibayar", "money", 14], ["Selisih invoice", "money", 14], ["Cost center", "text", 12]];
+      ["Harga / UOM beli", "money", 14], ["Harga / UOM", "money", 14], ["Jumlah", "money", 14], ["Nominal GR", "money", 14], ["Nominal final GR", "money", 14], ["Dibayar", "money", 14], ["Selisih invoice", "money", 14],
+      ["Tgl invoice", "date", 12], ["No invoice", "text", 18], ["Rekening", "text", 34], ["Keterangan selisih", "text", 30], ["Cost center", "text", 12]];
     rows = [];
     bills.filter(t => inRange(t.date, r)).sort((a, b) => (a.date || "").localeCompare(b.date || "") || (a.no || "").localeCompare(b.no || "")).forEach(t => (t.items || []).forEach(i => rows.push([
       ...(!S.rpBis ? [t.bisnis || "HG"] : []), t.date, poNo(t), t.whGr ? grNo(t) : "", t.branch || "", bFull(t.batch) || t.batch || "", rpStatus(t), t.payType || "Full Payment", ...(bulk ? [ot(t)] : []), who_(t),
-      i.kategori || "", i.sku || "", i.desc || "", num(i.qtyBuy ?? i.qty), i.uomBuy || i.uom || "", num(i.conv) || 1, num(i.qty), i.uom || "", num(i.priceBuy ?? i.price), num(i.price), num(i.amount),
-      num(t.total) ? round(rpPaid(t) * num(i.amount) / num(t.total)) : 0, num(t.total) ? round(rpSelisih(t) * num(i.amount) / num(t.total)) : 0, i.cat || ""])));
+      i.kategori || "", i.sku || "", i.desc || "", num(i.qtyBuy ?? i.qty), i.uomBuy || i.uom || "", num(i.conv) || 1, num(i.qty), i.uom || "", num(i.priceBuy ?? i.price), num(i.price), num(i.amount), num(t.total), t.final != null ? num(t.final) : "",
+      num(t.total) ? round(rpPaid(t) * num(i.amount) / num(t.total)) : 0, num(t.total) ? round(rpSelisih(t) * num(i.amount) / num(t.total)) : 0,
+      t.invoiceDate || "", t.invoiceNo || "", t.payBank || "", t.payNote || "", i.cat || ""])));
   }
   const per = r.from || r.to ? (r.from ? fmtDate(r.from) : "awal") + " – " + (r.to ? fmtDate(r.to) : "sekarang") : "semua periode";
-  return { title, cols, rows, note: `${S.branch || "Semua branch"} · ${per}` };
+  const bl = r.batch ? " · batch " + (bFull(r.batch) || r.batch) : S.byear.rpBatch ? " · tahun " + S.byear.rpBatch : "";
+  return { title, cols, rows, note: `${S.branch || "Semua branch"} · ${per}${bl}` };
 }
 
 /* ---- Stok › Movement Stok: Excel 5 sheet (SO, In, Out, Return, Waste); pratinjau = sheet SO ---- */
@@ -106,6 +109,9 @@ const SO_COLS = [["Branch", "text", 14], ["Item", "text", 30], ["Kategori", "tex
   ["Sisa qty", "num", 12], ["Sisa Rp", "money", 14], ["Harga rata-rata", "money", 14], ["Status", "text", 10]];
 function stokRange(r) {
   if (r.from && r.to) return [r.from, r.to];
+  // filter batch: tanggal kosong -> rentang batch / tahun yang dipilih
+  if (!r.from && !r.to && r.batch && batchPeriod(r.batch)) { const p = batchPeriod(r.batch); return [p.start, p.end]; }
+  if (!r.from && !r.to && S.byear.rpBatch) return [S.byear.rpBatch + "-01-01", S.byear.rpBatch + "-12-31"];
   const [f, t] = monthRange(period()); return [r.from || f, r.to || (r.from && r.from > t ? r.from : t)];
 }
 const soRow = x => { const [br, item, cat, grp, uom, awq, awa, iq, ia, oq, oa, rq, ra, wq, wa, tq, ta] = x, sq = num(awq) + num(iq) - num(oq) + num(rq) - num(tq), sa = num(awa) + num(ia) - num(oa) + num(ra) - num(ta), R = Math.round;
@@ -230,6 +236,7 @@ document.addEventListener("change", e => {
   if (el.id === "rpMenu") { r.menu = el.value; r.sub = Object.keys(RP_SUBS[r.menu])[0]; return render(); }
   if (el.id === "rpSub") { r.sub = el.value; return renderReportPreview(); }
   if (el.id === "rpFrom" || el.id === "rpTo") { r[el.id === "rpFrom" ? "from" : "to"] = el.value; return render(); }
+  if (el.id === "rpBatch") { r.batch = el.value; S.rpSo = null; return render(); }
   if (el.id === "rpBranch") { S.branch = el.value; lsSet("hg_branch", S.branch); $("#branch").value = S.branch; return render(); }
 });
 document.addEventListener("click", e => {

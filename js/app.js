@@ -8,7 +8,7 @@ const isAllBis = () => false;   // bisnis aktif di header selalu HG / BK; lintas
 const viewBis = () => S.view === "home" ? (S.hBis ?? "") : S.view === "report" ? (S.rpBis ?? "") : curBis();
 window.HG_VIEW_BIS = () => ["home", "report"].includes(S.view) ? (viewBis() || "ALL") : null;
 const bisMatch = (b, f) => !f || (b || "HG") === f;
-const bisLabel = b => b === "ALL" ? "Semua bisnis" : BISNIS[b] || b;
+const bisLabel = b => b === "ALL" ? "Semua brand" : BISNIS[b] || b;
 // lokasi stok: HG tanpa awalan; bisnis lain diberi awalan ("BK CK Kapuk", "BK DC", "BK MW CK Kapuk")
 const locOf = (name, bis = curBis()) => !name || name === "@mw" || bis === "HG" || bis === "ALL" ? name : bis + " " + name;
 const locSplit = l => { const m = /^(BK|GT) (.*)$/.exec(l || ""); return m ? { bisnis: m[1], branch: m[2] } : { bisnis: "HG", branch: l || "" }; };
@@ -635,7 +635,9 @@ function renderRecap() {
   const inp = S.rcDraft[stkId(S.branch, S.stkBatch)]; const d = rcData(inp); const saved = S.recap[inp.id];
   const per = v => d.porsi ? v / d.porsi : 0; const pct = (a, b) => b ? (a / b * 100).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + "%" : "—";
   const tg = c => num(inp.targets[c]); const tgTotal = RC_COLS.reduce((s, c) => s + tg(c), 0);
-  const numIn = (key, val, label, w = 110) => `<input type="number" min="0" step="any" class="rcin" data-rc="${key}" value="${esc(val)}" placeholder="isi" aria-label="${esc(label)}" style="width:${w}px;text-align:right">`;
+  // target cost/box & revisi food cost: hanya Head Finance / Administrator (dikunci juga di database)
+  const numIn = (key, val, label, w = 110) => { const lock = /^(t|fr):/.test(key) && !canDeletePay();
+    return `<input type="number" min="0" step="any" class="rcin" data-rc="${key}" value="${esc(val)}" placeholder="${lock ? "" : "isi"}" aria-label="${esc(label)}" style="width:${w}px;text-align:right"${lock ? ' disabled title="Hanya Head Finance / Administrator yang bisa mengubah"' : ""}>`; };
   const cells = (o, f = fmt) => RC_COLS.map(c => `<td class="n">${f(o[c])}</td>`).join("");
   const kpi = (cls, label, val, sub) => `<div class="kpi ${cls}"><span>${label}</span><b>${val}</b><small>${sub}</small></div>`;
   const cpb = per(d.costTotal);
@@ -1443,7 +1445,7 @@ function formHtml() {
   const t = F.type; const kasF = a => a.kas; let h = '<div class="fgrid">';
   const ro = 'readonly class="auto" tabindex="-1"';
   // Bayar tagihan: hanya nominal & keterangan yang bisa diubah
-  if (t === "billpay") h += fld("Tanggal bayar *", inp("date", "date", `required min="${todayStr()}" title="Tanggal uang dibayarkan ke supplier (hari ini atau setelahnya)"`)) + fld("Branch", `<input id="f_branchShow" value="${esc(F.branch)}" ${ro}>`) + fld("Kode bayar", `<input id="f_noShow" value="${esc(F.no)}" ${ro} title="Kode final (OUT + bisnis + tahun bulan + urut, mis. OUTHG2612001) dibuat otomatis saat simpan">`);
+  if (t === "billpay") h += fld("Tanggal bayar *", inp("date", "date", `required min="${todayStr()}" title="Tanggal uang dibayarkan ke supplier (hari ini atau setelahnya)"`)) + fld("Branch", `<input id="f_branchShow" value="${esc(F.branch)}" ${ro}>`) + fld("Kode bayar", `<input id="f_noShow" value="${esc(F.no)}" ${ro} title="Kode final (OUT + brand + tahun bulan + urut, mis. OUTHG2612001) dibuat otomatis saat simpan">`);
   else h += fld('<span>Tanggal</span>', inp("date", "date", "required")) + fld("Branch", sel("branch", '<option value="">— pilih branch —</option>' + myBranches().map(b => `<option ${b === F.branch ? "selected" : ""}>${b}</option>`).join(""))) + fld(t === "bill" ? "No. PO" : "No. bukti", inp("no"));
   if (t === "invoice") h += fld("Pelanggan", sel("contactId", contactOpts(["Pelanggan"], F.contactId))) + fld("Jatuh tempo", inp("due", "date"));
   if (t === "bill") h += `<datalist id="vendorList">${[...new Set([...S.master.vendors, ...S.contacts.filter(c => c.kind !== "Pelanggan").map(c => c.name)])].sort((a, b) => a.localeCompare(b)).map(v => `<option value="${esc(v)}"></option>`).join("")}</datalist>` + fld("Supplier", inp("supplier", "text", 'list="vendorList" placeholder="Ketik atau pilih vendor" autocomplete="off"')) + fld("Batch", sel("batch", '<option value="">— pilih batch —</option>' + allowedBatches().map(b => `<option value="${esc(b)}" ${b === F.batch ? "selected" : ""}>${esc(bFull(b) + (batchRangeShort(b) ? " (" + batchRangeShort(b) + ")" : ""))}</option>`).join(""))) + fld("Jenis pembayaran", sel("payType", PAY_TYPES.map(p => `<option value="${p.key}" ${p.key === F.payType ? "selected" : ""}>${p.key}</option>`).join(""))) + (F.kind === "bulk" ? fld("Tipe order", sel("orderType", ORDER_TYPES.map(k => `<option ${k === F.orderType ? "selected" : ""}>${k}</option>`).join(""))) : "");

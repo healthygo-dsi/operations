@@ -35,8 +35,8 @@ const MENUS = [
 ];
 // akses laporan per menu & sub menu (Administrator › Laporan)
 const REPORT_KEYS = [
-  ["single.po", "Regular Order", "PO per item (By PO)"], ["single.purchase", "Regular Order", "Purchase (By GR)"], ["single.payment", "Regular Order", "Payment"], ["single.details", "Regular Order", "Purchase Details (By GR)"],
-  ["bulk.po", "Bulk Order", "PO per item (By PO)"], ["bulk.purchase", "Bulk Order", "Purchase (By GR)"], ["bulk.payment", "Bulk Order", "Payment"], ["bulk.details", "Bulk Order", "Purchase Details (By GR)"],
+  ["single.po", "Regular Order", "PO per item (By PO)"], ["single.payment", "Regular Order", "Payment"], ["single.details", "Regular Order", "Purchase Details (By GR)"],
+  ["bulk.po", "Bulk Order", "PO per item (By PO)"], ["bulk.payment", "Bulk Order", "Payment"], ["bulk.details", "Bulk Order", "Purchase Details (By GR)"],
   ["stok.movement", "Stok", "Movement Stok"],
   ["admin.users", "Administrator", "Users"]
 ];
@@ -80,6 +80,7 @@ const seesAll = () => isAdmin() || (!!S.me && S.me.branch === "*");
 function permOf(menu) {
   if (!S.me) return "none";
   if (isAdmin()) return "edit";
+  if (menu === "setting" && canBank()) return "view";   // non-admin: hanya tab Rekening Supplier
   if (ADMIN_MENUS.includes(menu)) return "none";
   if (menu === "report") return myReports().length ? "view" : "none";
   const r = S.roles[S.me.role];
@@ -87,7 +88,7 @@ function permOf(menu) {
   if (menu === "dashboard") { const d = (r && r.perms && r.perms.dashboard) || "none"; return d !== "none" ? d : (((r && r.perms && r.perms.recap) || "none") !== "none" ? "view" : "none"); }
   return (r && r.perms && r.perms[menu]) || "none";
 }
-// mode "Semua bisnis": hanya menu baca lintas bisnis (Main Dashboard, Laporan) + administrasi
+// mode "Semua brand": hanya menu baca lintas bisnis (Main Dashboard, Laporan) + administrasi
 const ALL_BIS_VIEWS = ["home", "report", "akun", "setting"];
 const canView = m => permOf(m) !== "none" && (!isAllBis() || ALL_BIS_VIEWS.includes(m));
 const canEdit = m => permOf(m) === "edit";
@@ -110,7 +111,7 @@ function applyBisSelect() {
   const sel = $("#bisSel"); if (!sel) return;
   const o = (v, l) => `<option value="${v}" ${v === curBis() ? "selected" : ""}>${esc(l)}</option>`;
   sel.innerHTML = Object.entries(BISNIS).map(([k, l]) => o(k, l)).join("");
-  sel.title = "Bisnis yang sedang diproses. Main Dashboard dan Laporan punya filter bisnis sendiri.";
+  sel.title = "Brand yang sedang diproses. Main Dashboard dan Laporan punya filter brand sendiri.";
   document.body.dataset.bisnis = curBis();
 }
 document.addEventListener("change", e => { if (e.target.id !== "bisSel") return; const v = e.target.value; if (v === curBis()) return;
@@ -301,17 +302,18 @@ async function deleteUser(btn) {
 }
 
 /* =================== MENU SETTING =================== */
-const SET_TABS = [["branch", "Master Branch"], ["batch", "Master Batch"], ["vendor", "Master Vendor"], ["item", "Master Item"], ["stok", "Stok"], ["bypass", "Bypass GR"], ["role", "Master Role"], ["akses", "Akses per Role"], ["sesi", "Sesi Login"]];
+const SET_TABS = [["branch", "Master Branch"], ["batch", "Master Batch"], ["vendor", "Master Vendor"], ["item", "Master Item"], ["stok", "Stok"], ["bypass", "Bypass GR"], ["bank", "Rekening Supplier"], ["role", "Master Role"], ["akses", "Akses per Role"], ["sesi", "Sesi Login"]];
 function vSetting() {
-  const tabs = `<div class="tabs">${SET_TABS.map(([k, l]) => `<button data-settab="${k}" class="${S.setTab === k ? "on" : ""}">${l}</button>`).join("")}</div>`;
-  const body = { branch: () => setBranch() + whBranchMapPanel(), batch: setBatch, vendor: setVendor, item: setItem, stok: () => stockSettingsPanel(), bypass: setBypass, role: setRole, akses: setAkses, sesi: setSesi }[S.setTab]();
+  if (!isAdmin()) S.setTab = "bank";
+  const tabs = `<div class="tabs">${SET_TABS.filter(([k]) => isAdmin() || k === "bank").map(([k, l]) => `<button data-settab="${k}" class="${S.setTab === k ? "on" : ""}">${l}</button>`).join("")}</div>`;
+  const body = { branch: () => setBranch() + whBranchMapPanel(), batch: setBatch, vendor: setVendor, item: setItem, stok: () => stockSettingsPanel(), bypass: setBypass, bank: setBankTab, role: setRole, akses: setAkses, sesi: setSesi }[S.setTab]();
   return `<section class="panel">${tabs}</section>${body}`;
 }
 const usedBranch = name => S.txns.filter(t => t.branch === name).length + Object.values(S.stock).filter(s => s.branch === name).length + Object.values(S.recap).filter(s => s.branch === name).length;
 function setBranch() {
   const pg = paged("branch", S.branchDocs);
   return `<section class="panel"><header><h2>Master branch</h2><button class="btn pri" data-bedit="">+ Branch baru</button></header>
-    ${S.branchDocs.length ? `<div class="tw"><table><thead><tr><th>Urutan</th><th>Nama branch</th><th>Bisnis</th><th class="n">Transaksi</th><th class="n">Akun</th><th>Status</th><th></th></tr></thead><tbody>${pg.rows.map(b => `
+    ${S.branchDocs.length ? `<div class="tw"><table><thead><tr><th>Urutan</th><th>Nama branch</th><th>Brand</th><th class="n">Transaksi</th><th class="n">Akun</th><th>Status</th><th></th></tr></thead><tbody>${pg.rows.map(b => `
       <tr><td>${b.order ?? "—"}</td><td><b>${esc(b.name)}</b></td><td>${(b.bisnis || ["HG"]).map(x => `<span class="pill type">${esc(x)}</span>`).join(" ")}</td><td class="n">${fmt(S.txns.filter(t => t.branch === b.name).length)}</td><td class="n">${S.users.filter(u => u.branch === b.name).length}</td><td>${actPill(b.active)}</td>
       <td class="n"><button class="btn sm" data-bedit="${esc(b.id)}">Ubah</button></td></tr>`).join("")}</tbody></table></div>${pg.pager}` : '<div class="empty">Belum ada branch.</div>'}</section>
     <p class="hint">Branch nonaktif tidak muncul di pilihan input baru, tetapi datanya tetap terlihat di laporan. Nama branch yang sudah dipakai transaksi atau akun tidak bisa diganti, supaya data lama tetap tersambung.</p>`;
@@ -323,14 +325,14 @@ function openBranchForm(id) {
     ${fld("Nama branch", `<input id="b_name" value="${esc(b.name)}" ${used ? "readonly" : ""} placeholder="Misal CK Kapuk">`)}
     ${fld("Urutan", `<input id="b_order" type="number" min="0" step="1" value="${esc(b.order ?? "")}">`)}
     ${fld("Status", `<label class="row" style="font-weight:500;color:var(--ink)"><input type="checkbox" id="b_active" ${b.active !== false ? "checked" : ""}> Aktif</label>`)}
-    ${fld("Dipakai bisnis", Object.entries(BISNIS).map(([k, l]) => `<label class="row" style="font-weight:500;color:var(--ink)"><input type="checkbox" data-bbis="${k}" ${(b.bisnis || ["HG"]).includes(k) ? "checked" : ""}> ${esc(l)}</label>`).join(""))}
+    ${fld("Dipakai brand", Object.entries(BISNIS).map(([k, l]) => `<label class="row" style="font-weight:500;color:var(--ink)"><input type="checkbox" data-bbis="${k}" ${(b.bisnis || ["HG"]).includes(k) ? "checked" : ""}> ${esc(l)}</label>`).join(""))}
   </div>${used ? `<p class="hint">Dipakai di ${used} data/akun, jadi nama tidak bisa diganti dan tidak bisa dihapus. Nonaktifkan saja bila tidak dipakai lagi.</p>` : ""}
   ${foot(id && !used ? `<button class="btn danger" id="bDel" data-id="${esc(id)}">Hapus</button>` : "", "bSave", `data-id="${esc(id || "")}"`)}`);
 }
 async function saveBranchDoc(btn) {
   const id = btn.dataset.id, name = $("#b_name").value.trim().replace(/\s+/g, " "), order = $("#b_order").value === "" ? 999 : parseInt($("#b_order").value, 10), active = $("#b_active").checked;
   const bisnis = [...document.querySelectorAll("[data-bbis]")].filter(i => i.checked).map(i => i.dataset.bbis);
-  if (!bisnis.length) return err("Centang minimal satu bisnis.");
+  if (!bisnis.length) return err("Centang minimal satu brand.");
   if (!name) return err("Isi nama branch.");
   if (name === "*") return err("Nama tidak valid.");
   if (S.branchDocs.some(b => b.id !== id && normKey(b.name) === normKey(name))) return err("Nama branch sudah ada.");
@@ -603,4 +605,119 @@ document.addEventListener("change", e => {
   if (el.id === "u_role") return userHint();
   if (el.dataset.acc) { const [id, m] = el.dataset.acc.split("|"); S.accDraft[id][m] = el.value; const y = window.scrollY; render(); window.scrollTo(0, y); }
   if (el.dataset.racc) { const [id, k] = el.dataset.racc.split("|"); const l = S.repDraft[id] || (S.repDraft[id] = []); if (el.checked) { if (!l.includes(k)) l.push(k); } else l.splice(l.indexOf(k), 1); const y = window.scrollY; render(); window.scrollTo(0, y); }
+});
+
+/* =================== Setting › Rekening Supplier =================== */
+// dipakai Finance saat approve pembayaran (pilih rekening). Kelola: admin / role yang bisa edit Payment.
+const canBank = () => isAdmin() || canEditType("billpay", "single") || canEditType("billpay", "bulk");
+function bankState() { return S.bk || (S.bk = { q: "", st: "aktif" }); }
+function setBankTab() {
+  banksLoad();
+  const st = bankState(), q = st.q.toLowerCase();
+  const list = (S.banks || []).filter(b => (st.st === "semua" || (st.st === "aktif") === !!b.active)
+    && (!q || [b.kode, b.kategori, b.supplier, b.account_name, b.account_no, b.bank].join(" ").toLowerCase().includes(q)));
+  const pg = paged("bank", list), ed = canBank();
+  const o = (v, l) => `<option value="${v}" ${st.st === v ? "selected" : ""}>${l}</option>`;
+  return `<section class="panel"><header><h2>Rekening supplier</h2><span class="hint">${S.banks ? fmt(S.banks.filter(b => b.active).length) + " aktif dari " + fmt(S.banks.length) + " rekening" : "memuat…"} · dipilih Finance saat approve pembayaran</span>
+      ${ed ? `<button class="btn" id="bkImport">Import CSV</button><input type="file" id="bkFile" accept=".csv,text/csv" hidden>` : ""}<button class="btn" id="bkExport">Download CSV</button>${ed ? '<button class="btn pri" data-bkedit="">+ Rekening baru</button>' : ""}</header>
+    <div class="body row" style="gap:12px;flex-wrap:wrap"><span class="row" style="gap:6px;flex:1"><label for="bkQ" class="muted">Cari</label><input type="search" id="bkQ" value="${esc(st.q)}" placeholder="Supplier, nama / no rekening, kode" style="flex:1;min-width:200px"></span>
+      <span class="row" style="gap:6px"><label for="bkSt" class="muted">Status</label><select id="bkSt">${o("aktif", "Aktif")}${o("nonaktif", "Tidak aktif")}${o("semua", "Semua")}</select></span></div>
+    ${list.length ? `<div class="tw"><table><thead><tr><th>Kode</th><th>Kategori</th><th>Supplier</th><th>Nama rekening</th><th>No rekening</th><th>Bank</th><th>Status</th><th></th></tr></thead><tbody>${pg.rows.map(b => `
+      <tr><td>${esc(b.kode)}</td><td class="muted">${esc(b.kategori)}</td><td><b>${esc(b.supplier)}</b></td><td>${esc(b.account_name)}</td><td style="white-space:nowrap">${esc(b.account_no)}</td><td>${esc(b.bank)}</td>
+      <td>${b.active ? '<span class="pill ok">Aktif</span>' : '<span class="pill late">Tidak aktif</span>'}</td><td class="n">${ed ? `<button class="btn sm" data-bkedit="${b.id}">Ubah</button>` : ""}</td></tr>`).join("")}</tbody></table></div>${pg.pager}`
+      : `<div class="empty">${S.banks ? "Tidak ada rekening yang cocok." : "Memuat…"}</div>`}
+    <p class="hint" style="padding:0 18px 14px">Format CSV (baris judul): Kode, Kategori, Nama Supplier, Nama Rekening, Nomor Rekening, Bank, Status. Status diisi Aktif / Tidak Aktif. Rekening yang sama (supplier + nomor) akan diperbarui, bukan ditambah dobel.</p></section>`;
+}
+function openBankForm(id) {
+  const b = id ? (S.banks || []).find(x => String(x.id) === String(id)) : { kode: "", kategori: "", supplier: "", account_name: "", account_no: "", bank: "", active: true };
+  if (!b) return;
+  openModal(id ? "Ubah rekening supplier" : "Rekening supplier baru", `<div class="fgrid">
+    ${fld("Nama supplier *", `<input id="bk_sup" value="${esc(b.supplier)}">`)}
+    ${fld("Kategori", `<input id="bk_kat" value="${esc(b.kategori)}" placeholder="mis. Sayur Bahan baku">`)}
+    ${fld("Nama rekening", `<input id="bk_an" value="${esc(b.account_name)}">`)}
+    ${fld("Nomor rekening *", `<input id="bk_no" value="${esc(b.account_no)}" inputmode="numeric">`)}
+    ${fld("Bank", `<input id="bk_bank" value="${esc(b.bank)}" placeholder="mis. BCA">`)}
+    ${fld("Kode", `<input id="bk_kode" value="${esc(b.kode)}">`)}
+    ${fld("Status", `<label class="row" style="gap:6px"><input type="checkbox" id="bk_act" ${b.active ? "checked" : ""}> Aktif</label>`)}
+  </div>${foot(id ? `<button class="btn danger" id="bkDel" data-id="${esc(id)}">Hapus</button>` : "", "bkSave", `data-id="${esc(id || "")}"`)}`);
+}
+async function saveBank(btn) {
+  const row = { id: btn.dataset.id || null, supplier: $("#bk_sup").value.trim(), kategori: $("#bk_kat").value.trim(), account_name: $("#bk_an").value.trim(),
+    account_no: $("#bk_no").value.trim(), bank: $("#bk_bank").value.trim(), kode: $("#bk_kode").value.trim(), active: $("#bk_act").checked };
+  if (!row.supplier) return err("Isi nama supplier.");
+  if (!row.account_no) return err("Isi nomor rekening.");
+  btn.disabled = true;
+  try { await S.db.bankSave([row]); closeModal(); toast("Rekening tersimpan."); banksLoad(true); }
+  catch (e) { btn.disabled = false; err(e.message || writeMsg(e)); }
+}
+async function deleteBank(btn) {
+  if (!btn.classList.contains("arm")) { btn.classList.add("arm"); btn.textContent = "Klik lagi untuk menghapus"; return; }
+  try { await S.db.bankDelete(Number(btn.dataset.id)); closeModal(); toast("Rekening dihapus (dinonaktifkan bila sudah pernah dipakai)."); banksLoad(true); }
+  catch (e) { err(e.message || writeMsg(e)); }
+}
+// CSV sederhana: dukung koma / titik koma, tanda kutip, baris judul di mana pun (baris yang memuat kolom "Nomor Rekening")
+function parseCsv(text) {
+  const firstLine = text.split(/\r?\n/).find(l => /(nomer|nomor|no\.?) ?rekening/i.test(l)) || text.split(/\r?\n/)[0] || "";
+  const sep = (firstLine.match(/;/g) || []).length > (firstLine.match(/,/g) || []).length ? ";" : ",";
+  const rows = []; let row = [], cell = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (q) { if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === sep) { row.push(cell); cell = ""; }
+    else if (ch === "\n" || ch === "\r") { if (ch === "\r" && text[i + 1] === "\n") i++; row.push(cell); rows.push(row); row = []; cell = ""; }
+    else cell += ch;
+  }
+  if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter(r => r.some(c => String(c).trim() !== ""));
+}
+function bankRowsFromCsv(text) {
+  const rows = parseCsv(text.replace(/^\uFEFF/, "")), hi = rows.findIndex(r => r.some(c => /^\s*(nomer|nomor|no\.?) ?rekening\s*$/i.test(c)));
+  if (hi < 0) throw new Error("Baris judul tidak ditemukan (harus ada kolom Nomor Rekening).");
+  const H = rows[hi].map(c => String(c).trim().toLowerCase()), col = re => H.findIndex(h => re.test(h));
+  const cSup = col(/^nama supplier$/) >= 0 ? col(/^nama supplier$/) : col(/^supplier$/), cKat = col(/^nama supplier$/) >= 0 ? col(/^(supplier|kategori)$/) : col(/^kategori$/);
+  const cNo = col(/^(nomer|nomor|no\.?) ?rekening$/), cAn = col(/^nama rekening$/), cBank = col(/^bank$/), cSt = col(/^status/), cKode = col(/^kode$/);
+  if (cSup < 0 || cNo < 0) throw new Error("Kolom Nama Supplier dan Nomor Rekening wajib ada.");
+  const v = (r, c) => c >= 0 ? String(r[c] ?? "").trim() : "";
+  return rows.slice(hi + 1).map(r => ({ supplier: v(r, cSup), kategori: v(r, cKat), account_name: v(r, cAn), account_no: v(r, cNo).replace(/[^0-9A-Za-z]/g, ""), bank: v(r, cBank), kode: v(r, cKode),
+    active: cSt < 0 ? true : !/tidak|non/i.test(v(r, cSt)) })).filter(r => r.supplier && r.account_no);
+}
+async function importBankCsv(file) {
+  let rows;
+  try { rows = bankRowsFromCsv(await file.text()); } catch (e) { return toast(e.message); }
+  if (!rows.length) return toast("Tidak ada baris rekening yang valid di file.");
+  openModal("Import rekening supplier", `<p>${fmt(rows.length)} rekening siap di-import dari <b>${esc(file.name)}</b>. Rekening yang sudah ada (supplier + nomor sama) akan diperbarui.</p>
+    <div class="tw" style="max-height:260px"><table><thead><tr><th>Supplier</th><th>Nama rekening</th><th>No rekening</th><th>Status</th></tr></thead><tbody>${rows.slice(0, 50).map(r => `<tr><td>${esc(r.supplier)}</td><td>${esc(r.account_name)}</td><td>${esc(r.account_no)}</td><td>${r.active ? "Aktif" : "Tidak aktif"}</td></tr>`).join("")}</tbody></table></div>
+    ${rows.length > 50 ? `<p class="hint">…dan ${fmt(rows.length - 50)} baris lagi.</p>` : ""}${foot("", "bkImportGo", "")}`);
+  S.bkImport = rows;
+}
+async function importBankGo(btn) {
+  const rows = S.bkImport || []; btn.disabled = true; let n = 0;
+  try { for (let i = 0; i < rows.length; i += 200) { n += await S.db.bankSave(rows.slice(i, i + 200)) || 0; btn.textContent = "Mengimport… " + Math.min(i + 200, rows.length) + "/" + rows.length; }
+    closeModal(); toast(fmt(rows.length) + " rekening di-import."); S.bkImport = null; banksLoad(true); }
+  catch (e) { btn.disabled = false; btn.textContent = "Simpan"; err(e.message || writeMsg(e)); }
+}
+function exportBankCsv() {
+  const q = c => '"' + String(c ?? "").replace(/"/g, '""') + '"';
+  const lines = [["Kode", "Kategori", "Nama Supplier", "Nama Rekening", "Nomor Rekening", "Bank", "Status"].map(q).join(",")]
+    .concat((S.banks || []).map(b => [b.kode, b.kategori, b.supplier, b.account_name, "'" + b.account_no, b.bank, b.active ? "Aktif" : "Tidak Aktif"].map(q).join(",")));
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv" })); a.download = "rekening_supplier.csv";
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+}
+document.addEventListener("click", e => {
+  const el = e.target.closest && e.target.closest("[data-bkedit],#bkSave,#bkDel,#bkImport,#bkExport,#bkImportGo"); if (!el) return;
+  if (el.dataset.bkedit !== undefined) return openBankForm(el.dataset.bkedit);
+  if (el.id === "bkSave") return saveBank(el);
+  if (el.id === "bkDel") return deleteBank(el);
+  if (el.id === "bkImport") return $("#bkFile") && $("#bkFile").click();
+  if (el.id === "bkExport") return exportBankCsv();
+  if (el.id === "bkImportGo") return importBankGo(el);
+});
+document.addEventListener("change", e => {
+  if (e.target.id === "bkFile" && e.target.files[0]) { importBankCsv(e.target.files[0]); e.target.value = ""; }
+  if (e.target.id === "bkSt") { bankState().st = e.target.value; render(); }
+});
+document.addEventListener("input", e => {
+  if (e.target.id !== "bkQ") return; bankState().q = e.target.value; clearTimeout(S.bkT);
+  S.bkT = setTimeout(() => { const pos = e.target.selectionStart; render(); const n = $("#bkQ"); if (n) { n.focus(); if (pos != null) n.setSelectionRange(pos, pos); } }, 300);
 });
