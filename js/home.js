@@ -16,7 +16,7 @@ const BRANCH_LOC = {
 };
 
 /* ---- grafik SVG kecil ---- */
-const hgLeaf = () => (document.body.dataset.bisnis === "BK" ? "#2f6fd1" : "#1d7448");   // warna "baik/lunas" per brand (Bekelin tanpa hijau)
+const hgLeaf = () => (document.body.dataset.bisnis === "BK" ? "#f2b705" : "#1d7448");   // warna "baik/lunas" per brand (Bekelin tanpa hijau)
 const C = { get reg() { return hgLeaf(); }, bulk: "#e8a33d", pay: "#2f6fb0", grid: "#dce5de", muted: "#6b7d72" };
 const hdRp = v => { v = +v || 0; const a = Math.abs(v); return a >= 1e9 ? (v / 1e9).toLocaleString("id-ID", { maximumFractionDigits: 1 }) + " M" : a >= 1e6 ? (v / 1e6).toLocaleString("id-ID", { maximumFractionDigits: 1 }) + " jt" : a >= 1e3 ? Math.round(v / 1e3).toLocaleString("id-ID") + " rb" : fmt(v); };
 function gauge(pct, label, sub, color) {

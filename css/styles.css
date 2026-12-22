@@ -387,26 +387,31 @@ body[data-view="setting"] #view .tw thead th{position:sticky;top:0;z-index:2;bac
   .panel>.body.row>.row:has(>select~label){grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:auto auto;grid-auto-flow:column;column-gap:10px}
   .panel>.body.row>.row:has(>input[type=search]){grid-column:1/-1}
 }
-/* ---- Tema Bekelin (brand BK): kuning–oranye–biru mengikuti logo, tanpa hijau ---- */
+/* ---- Tema Bekelin (brand BK): kuning dominan mengikuti logo, aksen oranye & biru, tanpa hijau ---- */
 body[data-bisnis="BK"]{
-  --paper:#faf6ec; --ink:#1f2433; --muted:#5f6475; --line:#ece2cf;
-  --leaf:#d9601a; --leaf-ink:#ffffff; --leaf-soft:#fdeadb;
-  --c-paid:#2f6fd1; --c-pend:#e8a21a;
-  --side:#123a7a; --side2:#1f57b3;
-  --shadow:0 1px 2px rgba(31,36,51,.06),0 10px 30px -18px rgba(18,58,122,.3);
+  --paper:#fffbea; --ink:#2a2208; --muted:#6b5f3a; --line:#f1e4b8;
+  --leaf:#e07a10; --leaf-ink:#2a1a00; --leaf-soft:#fff1c2;
+  --c-paid:#f2b705; --c-pend:#2f6fd1;
+  --side:#f5b800; --side2:#ffd84d;
+  --shadow:0 1px 2px rgba(80,60,0,.06),0 10px 30px -18px rgba(150,110,0,.35);
 }
 @media (prefers-color-scheme: dark){
-  body[data-bisnis="BK"]:not([data-theme="light"]){ --paper:#14161d; --ink:#eef0f5; --muted:#a3a8b8; --line:#2a2e3b; --leaf:#f28a3d; --leaf-ink:#1a0d03; --leaf-soft:#3a2416; --c-paid:#5b93ee; --side:#0b1d3d; --side2:#14305f; }
+  body[data-bisnis="BK"]:not([data-theme="light"]){ --paper:#17150c; --ink:#f6efd6; --muted:#b7ab84; --line:#3a3320; --leaf:#ffc83d; --leaf-ink:#241a00; --leaf-soft:#3a2f0e; --c-paid:#ffc83d; --side:#8a6500; --side2:#b88a00; }
 }
-:root[data-theme="dark"] body[data-bisnis="BK"]{ --paper:#14161d; --ink:#eef0f5; --muted:#a3a8b8; --line:#2a2e3b; --leaf:#f28a3d; --leaf-ink:#1a0d03; --leaf-soft:#3a2416; --c-paid:#5b93ee; --side:#0b1d3d; --side2:#14305f; }
-body[data-bisnis="BK"] .side{color:#eef3ff}
-body[data-bisnis="BK"] nav a{color:rgba(238,243,255,.8)}
-body[data-bisnis="BK"] nav a.on,body[data-bisnis="BK"] #nav a.navmain.on{color:#1f57b3}
-body[data-bisnis="BK"] .logo{color:#1f57b3}
-body[data-bisnis="BK"] .btn.pri{background:linear-gradient(180deg,#f07a2c,var(--leaf))}
-body[data-bisnis="BK"] .top{box-shadow:inset 0 -3px 0 #ffd23f}
-body[data-bisnis="BK"] .hc-st.ok{background:#e6eefb;border-color:#a9c3ef}
-body[data-bisnis="BK"] .hc-st.ok b,body[data-bisnis="BK"] .hc-pill.ok{color:#2f6fd1}
-body[data-bisnis="BK"] .hc-pill.ok{background:#e6eefb}
-body[data-bisnis="BK"] .brand-logo{width:112px;margin:0 auto 4px}
+:root[data-theme="dark"] body[data-bisnis="BK"]{ --paper:#17150c; --ink:#f6efd6; --muted:#b7ab84; --line:#3a3320; --leaf:#ffc83d; --leaf-ink:#241a00; --leaf-soft:#3a2f0e; --c-paid:#ffc83d; --side:#8a6500; --side2:#b88a00; }
+body[data-bisnis="BK"] .side{color:#2a2208}
+body[data-bisnis="BK"] nav a,body[data-bisnis="BK"] #nav a.navmain{color:rgba(42,34,8,.85)}
+body[data-bisnis="BK"] nav a:hover{background:rgba(255,255,255,.35);color:#2a2208}
+body[data-bisnis="BK"] nav a.on,body[data-bisnis="BK"] #nav a.navmain.on{background:#fff;color:#d9601a}
+body[data-bisnis="BK"] .navsep{color:rgba(42,34,8,.55)}
+body[data-bisnis="BK"] .side .foot{color:rgba(42,34,8,.75);background:rgba(255,255,255,.4)}
+body[data-bisnis="BK"] .side .foot a,body[data-bisnis="BK"] .side .foot b{color:#2a2208}
+body[data-bisnis="BK"] .logo{color:#d9601a}
+body[data-bisnis="BK"] .btn.pri{background:linear-gradient(180deg,#ffd84d,#f5b800);border-color:#e0a800;color:#2a1a00;box-shadow:0 6px 14px -8px #e0a800}
+body[data-bisnis="BK"] .btn.pri:hover{color:#2a1a00}
+body[data-bisnis="BK"] .top{box-shadow:inset 0 -3px 0 #f5b800}
+body[data-bisnis="BK"] .hc-st.ok{background:#fff4cc;border-color:#f3d36b}
+body[data-bisnis="BK"] .hc-st.ok b,body[data-bisnis="BK"] .hc-pill.ok{color:#9a6b00}
+body[data-bisnis="BK"] .hc-pill.ok{background:#fff4cc}
+body[data-bisnis="BK"] .brand-logo{width:112px;margin:0 auto 4px;filter:drop-shadow(0 4px 10px rgba(120,80,0,.25))}
 @media (max-width:760px){body[data-bisnis="BK"] .brand-logo{width:46px;margin:0}}
