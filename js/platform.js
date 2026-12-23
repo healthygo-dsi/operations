@@ -425,7 +425,7 @@
       + pwField("hgPw", "Password", "current-password")
       + '<button class="btn pri" type="submit" style="justify-content:center;padding:10px">Masuk</button>'
       + '<span style="font-size:12.5px;color:var(--muted,#567);text-align:center">Lupa password? Minta administrator menggantinya di menu Users.</span></form>');
-    let idleMsg = ""; try { if (localStorage.getItem("hg_idleOut")) { idleMsg = "Sesi berakhir karena tidak ada aktivitas 30 menit. Silakan masuk lagi."; localStorage.removeItem("hg_idleOut"); } } catch { }
+    let idleMsg = ""; try { if (localStorage.getItem("hg_idleOut")) { idleMsg = "Sesi berakhir karena tidak ada aktivitas 15 menit. Silakan masuk lagi."; localStorage.removeItem("hg_idleOut"); } } catch { }
     say(msg || idleMsg || "Masuk dengan username dan password dari administrator.");
     el.querySelector("#hgPwForm").onsubmit = async e => {
       e.preventDefault(); say("Memeriksa…");
@@ -470,7 +470,7 @@
 
 
   /* ---- sesi berakhir otomatis: 30 menit tanpa aktivitas (semua tab dihitung bersama) ---- */
-  const IDLE_MS = 30 * 60e3, WARN_MS = 2 * 60e3, LS_ACT = "hg_lastAct";
+  const IDLE_MS = 15 * 60e3, WARN_MS = 2 * 60e3, LS_ACT = "hg_lastAct";
   let idleExempt = false, idleWarnEl = null, idleLastWrite = 0, idleOutGoing = false;
   const lastAct = () => { try { return +localStorage.getItem(LS_ACT) || 0; } catch { return 0; } };
   const markAct = force => { const n = Date.now(); if (!force && n - idleLastWrite < 10e3) return; idleLastWrite = n; try { localStorage.setItem(LS_ACT, String(n)); } catch { } };
