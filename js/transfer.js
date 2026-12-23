@@ -202,3 +202,14 @@ document.addEventListener("change", e => {
   if (t.id === "rsProd" && S.rs.form) { S.rs.form.product = t.value; return render(); }
   if (t.id === "rsActive" && S.rs.form) { S.rs.form.active = t.checked; return; }
 });
+
+// Kolom teks/cari yang sedang diketik tetap fokus walau halaman digambar ulang (data masuk, sinkron, realtime)
+{ const _rKeep = render; render = function () {
+    const a = document.activeElement, keep = a && a.id && (a.tagName === "INPUT" || a.tagName === "TEXTAREA") && !/^(checkbox|radio|file|date|button|submit)$/i.test(a.type || "") ? { id: a.id, v: a.value, s: a.selectionStart, e: a.selectionEnd } : null;
+    _rKeep.apply(this, arguments);
+    if (!keep) return;
+    const n = document.getElementById(keep.id);
+    if (!n || n === document.activeElement) return;
+    if (n.value !== keep.v) n.value = keep.v;
+    n.focus(); try { if (keep.s != null) n.setSelectionRange(keep.s, keep.e); } catch { }
+  }; }
