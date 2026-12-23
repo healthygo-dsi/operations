@@ -115,7 +115,7 @@ function applyBisSelect() {
   document.body.dataset.bisnis = curBis();
   const lg = document.querySelector(".brand-logo"); if (lg) { const bk = curBis() === "BK"; lg.src = bk ? "img/logo-bekelin.png" : "img/logo-hg-putih.png"; lg.alt = bk ? "Bekelin – Hari-hari di Bekelin" : "HealthyGo – your go-to healthy friend"; }
   { const bk = curBis() === "BK", f = document.getElementById("favicon"), f2 = document.getElementById("favicon180");
-    if (f) f.href = bk ? "img/fav-bk.png" : "img/fav-hg.png"; if (f2) f2.href = bk ? "img/fav-bk-180.png" : "img/fav-hg-180.png"; }
+    if (f) f.href = bk ? "img/fav-bk.png" : "img/fav-hg.png?v=2"; if (f2) f2.href = bk ? "img/fav-bk-180.png" : "img/fav-hg-180.png?v=2"; }
 }
 document.addEventListener("change", e => { if (e.target.id !== "bisSel") return; const v = e.target.value; if (v === curBis()) return;
   window.HG_BISNIS.set(v); });
