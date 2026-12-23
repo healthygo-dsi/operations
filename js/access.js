@@ -373,13 +373,13 @@ document.addEventListener("click", e => {
 });
 document.addEventListener("change", e => { const el = e.target; if (el.dataset && el.dataset.bprpt !== undefined) bprSave(el.dataset.bprpt, el.value, "Aturan tersimpan."); });
 
-/* --- sesi login: auto logout 30 menit, pengecualian per username --- */
+/* --- sesi login: auto logout 15 menit, pengecualian per username --- */
 function setSesi() {
   if (!S.idleEx) { S.idleEx = { loading: true, list: [] }; S.db.settingGet("idle_exempt").then(v => { S.idleEx = { list: String(v || "").split(/[\s,;]+/).map(x => x.trim().toLowerCase()).filter(Boolean) }; render(); }).catch(() => { S.idleEx = { list: [] }; render(); }); }
   const ex = new Set(S.idleEx.list || []), q = (S.sesQ || "").toLowerCase();
   const all = (S.users || []).slice().sort((a, b) => (a.username || "").localeCompare(b.username || ""));
   const users = all.filter(u => !q || [u.username, u.name, roleName(u.role), u.branch].join(" ").toLowerCase().includes(q) || (q === "dikecualikan" && ex.has(String(u.username).toLowerCase())));
-  return `<section class="panel"><header><h2>Sesi login</h2><span class="hint" hidden>Akun otomatis keluar setelah 30 menit tanpa aktivitas (peringatan muncul 2 menit sebelumnya). Mode TV tidak ikut keluar.</span>
+  return `<section class="panel"><header><h2>Sesi login</h2><span class="hint" hidden>Akun otomatis keluar setelah 15 menit tanpa aktivitas (peringatan muncul 2 menit sebelumnya). Mode TV tidak ikut keluar.</span>
       ${isAdmin() ? '<button class="btn pri" id="sesSave">Simpan</button>' : ""}</header>
     ${S.idleEx.loading ? '<div class="empty">Memuat…</div>' : `<div class="body"><p class="hint" style="margin-top:0">Centang username yang <b>tidak</b> ikut auto logout (mis. akun layar TV kantor). Berlaku saat akun itu login berikutnya. ${ex.size} dari ${all.length} akun dikecualikan.</p>
       <div class="row" style="gap:8px;margin-bottom:10px"><input type="search" id="sesQ" value="${esc(S.sesQ || "")}" placeholder="Cari username, nama, role, branch" style="min-width:260px">

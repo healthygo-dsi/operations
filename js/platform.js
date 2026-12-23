@@ -469,7 +469,7 @@
   }
 
 
-  /* ---- sesi berakhir otomatis: 30 menit tanpa aktivitas (semua tab dihitung bersama) ---- */
+  /* ---- sesi berakhir otomatis: 15 menit tanpa aktivitas (semua tab dihitung bersama) ---- */
   const IDLE_MS = 15 * 60e3, WARN_MS = 2 * 60e3, LS_ACT = "hg_lastAct";
   let idleExempt = false, idleWarnEl = null, idleLastWrite = 0, idleOutGoing = false;
   const lastAct = () => { try { return +localStorage.getItem(LS_ACT) || 0; } catch { return 0; } };
@@ -481,7 +481,7 @@
       idleWarnEl = document.createElement("div"); idleWarnEl.id = "hgIdleWarn"; idleWarnEl.setAttribute("role", "alertdialog");
       idleWarnEl.setAttribute("style", "position:fixed;inset:0;z-index:120;display:grid;place-items:center;background:rgba(10,30,20,.45)");
       idleWarnEl.innerHTML = '<div style="background:#fff;border-radius:14px;padding:22px 24px;max-width:360px;text-align:center;box-shadow:0 20px 50px rgba(0,0,0,.3)"><h3 style="margin:0 0 8px">Sesi akan berakhir</h3>'
-        + '<p style="margin:0 0 14px;color:#567">Tidak ada aktivitas hampir 30 menit. Anda akan keluar otomatis dalam <b id="hgIdleLeft"></b>.</p>'
+        + '<p style="margin:0 0 14px;color:#567">Tidak ada aktivitas hampir 15 menit. Anda akan keluar otomatis dalam <b id="hgIdleLeft"></b>.</p>'
         + '<button class="btn pri" id="hgIdleStay" style="justify-content:center;width:100%;padding:10px">Tetap masuk</button></div>';
       document.body.appendChild(idleWarnEl);
       idleWarnEl.querySelector("#hgIdleStay").onclick = () => { markAct(true); idleHideWarn(); };
@@ -525,7 +525,7 @@
     if (!p) return deny("Akun " + who + " belum terdaftar. Hubungi administrator.");
     if (p.active === false) return deny("Akun " + who + " sedang dinonaktifkan. Hubungi administrator.");
     await idleLoadExempt(p.username);
-    // laptop tidur / tab dibuka lagi setelah lebih dari 30 menit -> sesi berakhir
+    // laptop tidur / tab dibuka lagi setelah lebih dari 15 menit -> sesi berakhir
     if (!fresh && !idleExempt && lastAct() && Date.now() - lastAct() >= IDLE_MS) { current = { session, p }; return idleLogout(); }
     markAct(true);
     const el = document.getElementById("hgLogin"); if (el) el.hidden = true;
