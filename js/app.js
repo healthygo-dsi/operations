@@ -729,9 +729,9 @@ function vRecap() {
       <span class="row" style="gap:6px"><span class="muted">Periode batch</span><b>${esc(batchRangeLabel(S.stkBatch))}</b></span>
       <span style="flex:1"></span>
       ${inp0 ? (() => { const lk = rcLockedOf(inp0.id), hf = canDeletePay();
-        return `<button class="btn" id="rcCopy">Salin tabel</button>${lk ? `<span class="pill late" title="Dikunci ${esc(lk.lockedBy || "")}">🔒 Terkunci</span>` : ""}
-        <button class="btn" id="rcLockAll" title="Status kunci Cost Recap semua branch batch ini${hf ? "; lock / unlock" : ""}">${lk ? "🔒" : "🔓"} Kunci recap</button>
-        <button class="btn pri" id="rcSave" ${(S.canWrite || (S.db && canDeletePay())) && !lk ? "" : "disabled"}${lk ? ' title="Recap terkunci"' : ""}>Simpan recap</button>`; })() : ""}
+        return `<button class="btn" id="rcCopy">Copy table</button>${lk ? `<span class="pill late" title="Dikunci ${esc(lk.lockedBy || "")}">🔒 Terkunci</span>` : ""}
+        <button class="btn" id="rcLockAll" title="Status kunci Cost Recap semua branch batch ini${hf ? "; lock / unlock" : ""}">${lk ? "🔒" : "🔓"} Lock</button>
+        <button class="btn pri" id="rcSave" ${(S.canWrite || (S.db && canDeletePay())) && !lk ? "" : "disabled"}${lk ? ' title="Recap terkunci"' : ""}>Save</button>`; })() : ""}
     </div></section>`;
   if (!S.branch) return head + '<section class="panel"><div class="empty">Pilih branch dulu untuk melihat recap cost.</div></section>';
   S.rcDraft[inp0.id] = inp0;
@@ -769,10 +769,10 @@ function renderRecap() {
       ${df.length ? `<br><span class="err">Data live sekarang berbeda dari snapshot: ${df.map(([k, v]) => k + " " + sg(v)).join(" · ")}.</span>${canDeletePay() ? " Buka kunci lalu kunci lagi bila ingin memperbarui snapshot." : ""}` : "<br>Data live masih sama dengan snapshot."}</div>`; })();
   el.innerHTML = lkBanner + `
   <section class="kpis" aria-label="Ringkasan recap cost" style="grid-template-columns:repeat(4,minmax(0,1fr))">
-    ${kpiCard("", "Direct cost", rp(d.direct), d.bills.length + " PO · " + esc(S.branch) + " " + esc(S.stkBatch) + ` <button type="button" data-rcfin aria-expanded="${S.rcFinOpen ? "true" : "false"}" title="Info harga final Finance" style="padding:0 4px;font-size:12px;background:none;border:0;cursor:pointer;color:inherit">${S.rcFinOpen ? "▴" : "▾"}</button>` + (S.rcFinOpen ? "<br>" + finNote : ""), "buy")}
+    ${kpiCard("", "Direct cost", rp(d.direct), `<button type="button" data-rcfin aria-expanded="${S.rcFinOpen ? "true" : "false"}" title="Info harga final Finance" style="padding:0 4px;font-size:12px;background:none;border:0;cursor:pointer;color:inherit">${S.rcFinOpen ? "▴" : "▾"}</button>` + (S.rcFinOpen ? "<br>" + finNote : ""), "buy")}
     ${kpiCard("", "Indirect cost", rp(d.indirect), "", "layers")}
-    ${kpiCard("warn", "Total cost batch", rp(d.costTotal), d.porsi ? rp(cpb) + " per box" : "Data box batch ini belum ada", "coin")}
-    ${kpiCard(!d.income ? "" : d.costTotal / d.income > 0.5 ? "bad" : "good", "% Cost", pct(d.costTotal, d.income), d.income ? "dari est. income " + rp(d.income) : "Isi avg price", "pct")}
+    ${kpiCard("warn", "Total cost batch", rp(d.costTotal), d.porsi ? rp(cpb) + " per box" : "", "coin")}
+    ${kpiCard(!d.income ? "" : d.costTotal / d.income > 0.5 ? "bad" : "good", "% Cost", pct(d.costTotal, d.income), d.income ? "dari est. income " + rp(d.income) : "", "pct")}
   </section>
   <section class="cgrid">
     <section class="panel"><header><h2>Cost per box vs target</h2>${legend([["var(--c-paid)", "Di bawah target"], ["var(--tomato)", "Melebihi target"]])}</header>
@@ -801,7 +801,7 @@ function renderRecap() {
     <p class="hint" style="padding:0 18px">Baris harian diambil dari PO branch ini dengan batch ${esc(S.stkBatch)} (${esc(batchRangeLabel(S.stkBatch))}), dikelompokkan dari kategori item. Paid/Unpaid mengikuti status pembayaran PO. Gas LPG/Alam diisi manual per tanggal (kolom Gas, dihitung lunas). Sisa Budget (Rp) = target/box × total porsi − total cost.${d.porsi ? "" : " Isi <b>Total porsi</b> di bawah agar nilai per box terhitung."}</p>
   </section>
 
-  <section class="panel"><header><h2>Stok &amp; Food Cost</h2><button class="btn sm" id="rcSrcTg" aria-expanded="${S.rcSrc ? "true" : "false"}">${S.rcSrc ? "Sembunyikan sumber" : "Tampilkan sumber"}</button></header>
+  <section class="panel"><header><h2>Stok &amp; Food Cost</h2><button class="btn sm" id="rcSrcTg" aria-expanded="${S.rcSrc ? "true" : "false"}">${S.rcSrc ? "Hide" : "Source"}</button></header>
     <div class="tw"><table class="rct rc-src${S.rcSrc ? "" : " nosrc"}"><thead>${H}<th>Sumber</th></tr></thead><tbody>
       <tr><td>Stock batch sebelumnya (Rp)</td>${cells(d.awal)}<td class="n"><b>${fmt(d.tAwal)}</b></td><td class="hint">Menu <a href="#stokawal">Stock Awal</a> (Tim Audit)</td></tr>
       <tr><td>Purchase Cost</td>${cells(d.total)}<td class="n"><b>${fmt(d.direct)}</b></td><td class="hint">PO batch ini</td></tr>
@@ -829,7 +829,7 @@ function renderRecap() {
 
   <section class="panel"><header><h2>Rekap Cost Batch ${esc(S.stkBatch)}</h2></header>
     <div class="tw"><table class="rct" style="max-width:720px"><tbody>
-      <tr><td>Total box (HG) <span class="hint">dari data box Supabase</span></td><td class="n"><b>${rcBoxOf(inp.branch, inp.batch) == null ? "memuat…" : fmt(d.porsi)}</b></td><td>Cost total</td><td class="n"><b>${fmt(d.costTotal)}</b></td></tr>
+      <tr><td>Total box (HG)</td><td class="n"><b>${rcBoxOf(inp.branch, inp.batch) == null ? "memuat…" : fmt(d.porsi)}</b></td><td>Cost total</td><td class="n"><b>${fmt(d.costTotal)}</b></td></tr>
       <tr class="inrow"><td>Avg price (Rp) <span class="tag">isi</span></td><td class="n">${numIn("avgPrice", inp.avgPrice, "Average price", 140)}</td><td>% Cost</td><td class="n"><b>${pct(d.costTotal, d.income)}</b></td></tr>
       <tr class="grand"><td>Est. income</td><td class="n">${fmt(d.income)}</td><td>Cost/box</td><td class="n">${fmt(cpb)}</td></tr>
     </tbody></table></div>
@@ -985,9 +985,9 @@ function poMoneyPanel(kind, from, to, batch) {
   S.pmCtx = { from, to, branch: S.branch, kind, batch };
   const ck = (html, b) => html.replace('<div class="kpi ', `<div role="button" tabindex="0" title="Klik untuk rincian per PO" data-pmb="${b}" class="kpi click `);
   const tot = num(M.total), p = v => tot ? " · " + (num(v) / tot * 100).toLocaleString("id-ID", { maximumFractionDigits: 1 }) + "%" : "";
-  return `<section class="panel"><header><h2>By PO · Nilai PO ${kind === "bulk" ? "Bulk" : "Regular"}</h2><span class="hint">${fmt(M.po || 0)} PO approved${batch ? " untuk batch " + esc(bFull(batch)) : " dengan tanggal PO " + fmtDate(from) + (to ? " s/d " + fmtDate(to) : " dst.")}${S.branch ? " · " + esc(S.branch) : ""}</span></header>
+  return `<section class="panel"><header><h2>By PO · Nilai PO ${kind === "bulk" ? "Bulk" : "Regular"}</h2></header>
     <div class="body"><div class="kpis" style="grid-template-columns:repeat(5,minmax(0,1fr))">
-      ${ck(kpiCard("", "Total nilai PO", rp(tot), fmt(M.items || 0) + " item", "buy"), "total")}${ck(kpiCard("good", "Paid", rp(M.paid), "" + p(M.paid), "ok"), "paid")}
+      ${ck(kpiCard("", "Total nilai PO", rp(tot), "", "buy"), "total")}${ck(kpiCard("good", "Paid", rp(M.paid), "" + p(M.paid), "ok"), "paid")}
       ${ck(kpiCard("warn", "Unpaid", rp(M.unpaid), "" + p(M.unpaid), "wait"), "unpaid")}${ck(kpiCard("bad", "Reject", rp(M.reject), "" + p(M.reject), "late"), "reject")}
       ${ck(kpiCard("", "Selisih invoice", rp(M.selisih), "", "coin"), "selisih")}</div></div></section>`;
 }
@@ -1086,20 +1086,20 @@ function vDashboard() {
       <span class="row" style="gap:6px">${batchPicker("dBatch", fBatch, { all: true })}</span>
       ${isBulk() ? `<span class="row" style="gap:6px"><label for="dOT" class="muted">Tipe order</label><select id="dOT">${opt("", "All", fOT)}${ORDER_TYPES.map(k => opt(k, k, fOT)).join("")}</select></span>` : ""}
       <span class="row" style="gap:6px"><label for="dCC" class="muted">Cost center</label><select id="dCC">${opt("", "Semua cost center", fCC)}${ccList().map(c => opt(c.key, c.label, fCC)).join("")}</select></span>
-      <span class="row" style="gap:6px"><label for="dScope" class="muted">Cakupan</label><select id="dScope">${opt("period", "Periode terpilih (" + monthLabel(period()) + ")", scope)}${opt("all", "Semua periode", scope)}</select></span>
+      <span class="row" style="gap:6px"><label for="dScope" class="muted">Periode</label><select id="dScope">${opt("period", "Periode terpilih (" + monthLabel(period()) + ")", scope)}${opt("all", "Semua periode", scope)}</select></span>
       ${(seesAll() && S.branch) || fBatch || S.byear.dBatch || fCC || fOT || scope !== "period" ? '<button class="btn sm" id="dReset">Reset filter</button>' : ""}
     </div><div class="body hint" style="padding-top:0">Menampilkan: ${esc(filtLbl)}. By PO = semua PO berdasarkan tanggal PO (termasuk barang yang belum datang); By GR = hanya barang yang sudah datang, berdasarkan tanggal kedatangan.${fCC ? " Dengan filter cost center, nilai PO campuran dihitung sesuai porsi item " + esc(fCC) + "-nya." : ""}</div></section>${poMoneyPanel(isBulk() ? "bulk" : "single", scope === "all" ? "2026-11-01" : (f < "2026-11-01" ? "2026-11-01" : f), scope === "all" ? null : t, fBatch)}
-  <section class="panel"><header><h2>By GR · Pembelian ${isBulk() ? "Bulk" : "Regular"}</h2><span class="hint">${fmt(tot.po)} PO · ${esc(scopeLbl)}${S.branch ? " · " + esc(S.branch) : ""}</span></header>
+  <section class="panel"><header><h2>By GR · Pembelian ${isBulk() ? "Bulk" : "Regular"}</h2></header>
     <div class="body"><div class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))">
-    ${grCk(kpi("", "Total pembelian", rp(tot.beli), tot.po + " PO · " + esc(scopeLbl), "buy"), "total")}
+    ${grCk(kpi("", "Total pembelian", rp(tot.beli), "", "buy"), "total")}
     ${grCk(kpi("good", "Sudah dibayar", rp(tot.bayar), tot.beli ? Math.round(tot.bayar / tot.beli * 100) + "% dari pembelian" : "—", "ok"), "paid")}
-    ${grCk(kpi(round(pendTotal) ? "warn" : "good", "Belum dibayar", rp(pendTotal), pendingAll.length + " PO menunggu Finance", "wait"), "unpaid")}
-    ${isBulk() ? kpi(partial.length ? "warn" : "good", "Sedang dicicil", rp(partial.reduce((s, x) => s + outstanding(x), 0)), partial.length ? "Sisa dari " + partial.length + " PO yang sudah dibayar sebagian" : "Tidak ada PO yang dicicil", "late")
-      : grCk(kpi(round(payDiff) ? "warn" : "good", "Selisih invoice", rp(payDiff), paidBills.length ? "nilai GR lunas (tanpa item reject) − dibayar · " + paidBills.length + " PO lunas" : "Belum ada PO lunas", "coin"), "selisih")}
+    ${grCk(kpi(round(pendTotal) ? "warn" : "good", "Belum dibayar", rp(pendTotal), "", "wait"), "unpaid")}
+    ${isBulk() ? kpi(partial.length ? "warn" : "good", "Sedang dicicil", rp(partial.reduce((s, x) => s + outstanding(x), 0)), "", "late")
+      : grCk(kpi(round(payDiff) ? "warn" : "good", "Selisih invoice", rp(payDiff), "", "coin"), "selisih")}
     </div></div></section>
   ${dashCharts(bills, byBranch, byBatch, tot, scope, share, fBatch)}
-  <section class="panel"><header><h2>Belum dibayar</h2><span class="hint">Urut tanggal PO terlama</span></header>
-    ${pendingAll.length ? `<div class="tw"><table><thead><tr><th>Tanggal PO</th><th>Status</th><th>Branch</th><th>Batch</th><th>No PO</th><th>No GR</th><th>Supplier</th><th>Jenis pembayaran</th><th>${isBulk() ? "Tipe order" : "Cost center"}</th><th class="n">Total PO (Rp)</th>${isBulk() ? '<th class="n">Dibayar (Rp)</th>' : ""}<th class="n">Sisa${fCC ? " porsi " + esc(fCC) : ""} (Rp)</th><th></th></tr></thead><tbody>${pendPg.rows.map(x => `<tr class="click" data-txn="${x.id}"><td>${fmtDate(x.date)}</td><td>${statusPill(x)}</td><td>${esc(x.branch || "—")}</td><td>${esc(bFull(x.batch) || "—")}</td><td style="white-space:nowrap">${esc(poNo(x))}</td><td style="white-space:nowrap">${esc(grNo(x))}</td><td>${esc(who_(x))}</td><td>${esc(x.payType || "Full Payment")}</td><td>${esc(isBulk() ? x.orderType || "Bahan Baku" : [...new Set((x.items || []).map(i => i.cat).filter(Boolean))].join(", ") || "—")}</td><td class="n">${fmt(x.total)}</td>${isBulk() ? `<td class="n">${paidFor(x.id) ? fmt(paidFor(x.id)) : "—"}</td>` : ""}<td class="n"><b>${fmt(pend(x))}</b>${fCC && share(x) < 1 ? `<div class="muted" style="font-size:12px">sisa PO ${fmt(outstanding(x))}</div>` : ""}</td><td>${canPayPO(x) ? `<button class="btn sm pri" data-pay="${x.id}">${x.whGr ? "Buka di Payment" : "Bayar"}</button>` : ""}</td></tr>`).join("")}<tr class="tot"><td colspan="${isBulk() ? 11 : 10}">Total belum dibayar (${pendingAll.length} PO)</td><td class="n">${fmt(pendTotal)}</td><td></td></tr></tbody></table></div>${pendPg.pager}` : '<div class="empty">Tidak ada pending pembayaran untuk filter ini.</div>'}
+  <section class="panel"><header><h2>Belum dibayar</h2></header>
+    ${pendingAll.length ? `<div class="tw"><table><thead><tr><th>Tanggal PO</th><th>Status</th><th>Branch</th><th>Batch</th><th>No PO</th><th>No GR</th><th>Supplier</th><th>Jenis pembayaran</th><th>${isBulk() ? "Tipe order" : "Cost center"}</th><th class="n">Total PO (Rp)</th>${isBulk() ? '<th class="n">Dibayar (Rp)</th>' : ""}<th class="n">Sisa${fCC ? " porsi " + esc(fCC) : ""} (Rp)</th><th></th></tr></thead><tbody>${pendPg.rows.map(x => `<tr class="click" data-txn="${x.id}"><td>${fmtDate(x.date)}</td><td>${statusPill(x)}</td><td>${esc(x.branch || "—")}</td><td>${esc(bFull(x.batch) || "—")}</td><td style="white-space:nowrap">${esc(poNo(x))}</td><td style="white-space:nowrap">${esc(grNo(x))}</td><td>${esc(who_(x))}</td><td>${esc(x.payType || "Full Payment")}</td><td>${esc(isBulk() ? x.orderType || "Bahan Baku" : [...new Set((x.items || []).map(i => i.cat).filter(Boolean))].join(", ") || "—")}</td><td class="n">${fmt(x.total)}</td>${isBulk() ? `<td class="n">${paidFor(x.id) ? fmt(paidFor(x.id)) : "—"}</td>` : ""}<td class="n"><b>${fmt(pend(x))}</b>${fCC && share(x) < 1 ? `<div class="muted" style="font-size:12px">sisa PO ${fmt(outstanding(x))}</div>` : ""}</td><td>${canPayPO(x) ? `<button class="btn sm pri" data-pay="${x.id}">${x.whGr ? "Buka di Payment" : "Bayar"}</button>` : ""}</td></tr>`).join("")}<tr class="tot"><td colspan="${isBulk() ? 11 : 10}">Total belum dibayar </td><td class="n">${fmt(pendTotal)}</td><td></td></tr></tbody></table></div>${pendPg.pager}` : '<div class="empty">Tidak ada pending pembayaran untuk filter ini.</div>'}
   </section>
   <section class="panel"><header><h2>Per branch</h2></header>${sumTable(byBranch, "Branch", false, true)}</section>
   <section class="panel"><header><h2>Per batch</h2></header>${sumTable(byBatch, "Batch", true, true)}</section>
@@ -1133,14 +1133,14 @@ function vHome() {
   const orderLink = (k, label) => canView(k === "bulk" ? "b_dashboard" : "dashboard") ? `<a href="${k === "bulk" ? "#b_dashboard" : "#dashboard"}">${esc(label)}</a>` : esc(label);
   return `<section class="panel"><div class="body row" style="gap:14px">
       <span class="row" style="gap:6px"><label for="hBranch" class="muted">Branch</label><select id="hBranch">${branchOptsHtml(S.branch, "Semua branch")}</select></span>
-      <span class="row" style="gap:6px"><label for="hScope" class="muted">Cakupan</label><select id="hScope">${opt("period", "Periode terpilih (" + monthLabel(period()) + ")", scope)}${opt("all", "Semua periode", scope)}</select></span>
+      <span class="row" style="gap:6px"><label for="hScope" class="muted">Periode</label><select id="hScope">${opt("period", "Periode terpilih (" + monthLabel(period()) + ")", scope)}${opt("all", "Semua periode", scope)}</select></span>
       <span class="hint">Ringkasan Regular Order dan Bulk Order · ${esc(S.branch || "semua branch")} · ${esc(scopeLbl)}. Belum dibayar dihitung dari semua PO yang belum lunas.</span>
     </div></section>
   <section class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))">
-    ${kpiCard("", "Total pembelian", rp(tot.beli), tot.po + " PO · " + esc(scopeLbl), "buy")}
+    ${kpiCard("", "Total pembelian", rp(tot.beli), "", "buy")}
     ${kpiCard("good", "Sudah dibayar", rp(tot.bayar), tot.beli ? Math.round(tot.bayar / tot.beli * 100) + "% dari pembelian" : "—", "ok")}
-    ${kpiCard(round(pendTot) ? "warn" : "good", "Belum dibayar", rp(pendTot), pendAll.length + " PO · Regular " + rp(sum(pendReg, outstanding)) + " · Bulk " + rp(sum(pendBulk, outstanding)), "wait")}
-    ${kpiCard("", "Pembayaran Finance", rp(sum(payIn, x => num(x.total))), payIn.length + " pembayaran · " + esc(scopeLbl), "coin")}
+    ${kpiCard(round(pendTot) ? "warn" : "good", "Belum dibayar", rp(pendTot), "Regular " + rp(sum(pendReg, outstanding)) + " · Bulk " + rp(sum(pendBulk, outstanding)), "wait")}
+    ${kpiCard("", "Pembayaran Finance", rp(sum(payIn, x => num(x.total))), "", "coin")}
   </section>
   <section class="panel"><header><h2>Regular Order vs Bulk Order</h2><span class="hint">${esc(scopeLbl)}</span></header>
     <div class="tw"><table><thead><tr><th>Order</th><th class="n">PO</th><th class="n">Pembelian (Rp)</th><th class="n">Dibayar (Rp)</th><th class="n">Sisa (Rp)</th><th>Progres bayar</th></tr></thead><tbody>
@@ -1150,8 +1150,8 @@ function vHome() {
     </tbody></table></div></section>
   <section class="panel"><header><h2>Per branch</h2></header>
     ${brRows.length ? `<div class="tw"><table><thead><tr><th>Branch</th><th class="n">Regular (Rp)</th><th class="n">Bulk (Rp)</th><th class="n">Total (Rp)</th><th class="n">Dibayar (Rp)</th><th class="n">Sisa (Rp)</th><th>Progres bayar</th></tr></thead><tbody>${brRows.map(([k, a]) => `<tr><td><b>${esc(k)}</b></td><td class="n">${fmt(a.reg)}</td><td class="n">${fmt(a.bulk)}</td><td class="n">${fmt(a.reg + a.bulk)}</td><td class="n">${fmt(a.bayar)}</td><td class="n">${round(a.sisa) ? fmt(a.sisa) : "—"}</td><td style="min-width:140px">${bar(a.bayar, a.reg + a.bulk)}</td></tr>`).join("")}</tbody></table></div>` : '<div class="empty">Belum ada pembelian untuk filter ini.</div>'}</section>
-  <section class="panel"><header><h2>Belum dibayar</h2><span class="hint">Regular dan Bulk, urut tanggal PO terlama</span></header>
-    ${pendAll.length ? `<div class="tw"><table><thead><tr><th>Tanggal PO</th><th>Order</th><th>Branch</th><th>Batch</th><th>No PO</th><th>No GR</th><th>Supplier</th><th>Jenis pembayaran</th><th class="n">Total PO (Rp)</th><th class="n">Dibayar (Rp)</th><th class="n">Sisa (Rp)</th><th></th></tr></thead><tbody>${pendPg.rows.map(x => `<tr class="click" data-txn="${x.id}"><td>${fmtDate(x.date)}</td><td>${kindOf(x) === "bulk" ? "Bulk · " + esc(x.orderType || "Bahan Baku") : "Regular"}</td><td>${esc(x.branch || "—")}</td><td>${esc(bFull(x.batch) || "—")}</td><td style="white-space:nowrap">${esc(poNo(x))}</td><td style="white-space:nowrap">${esc(grNo(x))}</td><td>${esc(who_(x))}</td><td>${esc(x.payType || "Full Payment")}</td><td class="n">${fmt(x.total)}</td><td class="n">${paidTo(x) ? fmt(paidTo(x)) : "—"}</td><td class="n"><b>${fmt(outstanding(x))}</b></td><td>${canPayPO(x) ? `<button class="btn sm pri" data-pay="${x.id}">${x.whGr ? "Buka di Payment" : "Bayar"}</button>` : ""}</td></tr>`).join("")}<tr class="tot"><td colspan="10">Total belum dibayar (${pendAll.length} PO)</td><td class="n">${fmt(pendTot)}</td><td></td></tr></tbody></table></div>${pendPg.pager}` : '<div class="empty">Tidak ada PO yang belum dibayar.</div>'}</section>`;
+  <section class="panel"><header><h2>Belum dibayar</h2></header>
+    ${pendAll.length ? `<div class="tw"><table><thead><tr><th>Tanggal PO</th><th>Order</th><th>Branch</th><th>Batch</th><th>No PO</th><th>No GR</th><th>Supplier</th><th>Jenis pembayaran</th><th class="n">Total PO (Rp)</th><th class="n">Dibayar (Rp)</th><th class="n">Sisa (Rp)</th><th></th></tr></thead><tbody>${pendPg.rows.map(x => `<tr class="click" data-txn="${x.id}"><td>${fmtDate(x.date)}</td><td>${kindOf(x) === "bulk" ? "Bulk · " + esc(x.orderType || "Bahan Baku") : "Regular"}</td><td>${esc(x.branch || "—")}</td><td>${esc(bFull(x.batch) || "—")}</td><td style="white-space:nowrap">${esc(poNo(x))}</td><td style="white-space:nowrap">${esc(grNo(x))}</td><td>${esc(who_(x))}</td><td>${esc(x.payType || "Full Payment")}</td><td class="n">${fmt(x.total)}</td><td class="n">${paidTo(x) ? fmt(paidTo(x)) : "—"}</td><td class="n"><b>${fmt(outstanding(x))}</b></td><td>${canPayPO(x) ? `<button class="btn sm pri" data-pay="${x.id}">${x.whGr ? "Buka di Payment" : "Bayar"}</button>` : ""}</td></tr>`).join("")}<tr class="tot"><td colspan="10">Total belum dibayar </td><td class="n">${fmt(pendTot)}</td><td></td></tr></tbody></table></div>${pendPg.pager}` : '<div class="empty">Tidak ada PO yang belum dibayar.</div>'}</section>`;
 }
 /* ---------- charts ---------- */
 const ICONS = {"buy": "<path d=\"M3 4h2l2.5 11h10L20 7H7\"/><circle cx=\"9\" cy=\"19\" r=\"1.5\"/><circle cx=\"17\" cy=\"19\" r=\"1.5\"/>", "ok": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M8 12l3 3 5-6\"/>", "wait": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 7v5l3 2\"/>", "late": "<path d=\"M12 3l9 16H3z\"/><path d=\"M12 10v4M12 17v.5\"/>", "box": "<path d=\"M3 7l9-4 9 4-9 4z\"/><path d=\"M3 7v10l9 4 9-4V7M12 11v10\"/>", "pct": "<path d=\"M19 5L5 19\"/><circle cx=\"7\" cy=\"7\" r=\"2.5\"/><circle cx=\"17\" cy=\"17\" r=\"2.5\"/>", "layers": "<path d=\"M12 3l9 5-9 5-9-5z\"/><path d=\"M3 13l9 5 9-5\"/>", "coin": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .8-3 2s1.3 1.7 3 2 3 .8 3 2-1.3 2-3 2c-1.4 0-2.5-.5-3-1.5M12 6v12\"/>"};
@@ -1296,11 +1296,11 @@ function dashCharts(bills, byBranch, byBatch, tot, scope, share, fBatch) {
   return `<section class="cgrid">
     <section class="panel full"><header><h2>${esc(trendTitle)}</h2><span class="hint" hidden>Arahkan kursor ke grafik untuk detail</span></header><div class="body chart">${bills.length ? trendChart(pts) : '<div class="empty">Belum ada pembelian untuk filter ini.</div>'}</div></section>
     <section class="panel"><header><h2>Status pembayaran</h2>${PL}</header><div class="body chart" style="display:grid;grid-template-columns:190px 1fr;gap:18px;align-items:center">${donut(tot.bayar, tot.pending)}
-      <div style="display:flex;flex-direction:column;gap:12px"><div><span class="hint"><i class="dot" style="background:var(--c-paid)"></i>Dibayar</span><div style="font:700 20px var(--font-display)">${rp(tot.bayar)}</div></div><div><span class="hint"><i class="dot" style="background:var(--c-pend)"></i>Pending</span><div style="font:700 20px var(--font-display)">${rp(tot.pending)}</div></div><div class="hint">Dari total pembelian ${rp(tot.beli)} (${tot.po} PO)</div></div></div></section>
+      <div style="display:flex;flex-direction:column;gap:12px"><div><span class="hint"><i class="dot" style="background:var(--c-paid)"></i>Dibayar</span><div style="font:700 20px var(--font-display)">${rp(tot.bayar)}</div></div><div><span class="hint"><i class="dot" style="background:var(--c-pend)"></i>Pending</span><div style="font:700 20px var(--font-display)">${rp(tot.pending)}</div></div><div class="hint">Dari total pembelian ${rp(tot.beli)} </div></div></div></section>
     <section class="panel"><header><h2>Pembelian per batch</h2>${PL}</header><div class="body chart">${batchRows.length ? stackCols(batchRows) : '<div class="empty">Belum ada data.</div>'}</div></section>
     <section class="panel"><header><h2>Pembelian per branch</h2>${PL}</header><div class="body chart">${byBranch.length ? hBars(byBranch.slice(0, 10).map(r => ({ label: r.key, a: r.bayar, b: r.pending, tip: r.key + "\nTotal " + rp(r.beli) + "\nDibayar " + rp(r.bayar) + "\nPending " + rp(r.pending) + "\n" + r.po + " PO" })), { label: "Pembelian per branch" }) : '<div class="empty">Belum ada data.</div>'}</div></section>
     <section class="panel"><header><h2>Pembelian per kategori</h2></header><div class="body chart">${kat.length ? hBars(kat.map(([k, v]) => ({ label: k, a: v, pct: Math.round(v / katTot * 100), tip: k + "\n" + rp(v) + " (" + Math.round(v / katTot * 100) + "%)" })), { label: "Pembelian per kategori" }) : '<div class="empty">Belum ada data.</div>'}</div></section>
-    <section class="panel full"><header><h2>Pembayaran per jenis</h2><span class="hint">Total dibayar ${rp(payTot)}</span></header><div class="body chart">${payTot ? hBars(pay.map(([k, v]) => ({ label: k, a: v, pct: Math.round(v / payTot * 100), tip: k + "\n" + rp(v) + " (" + Math.round(v / payTot * 100) + "%)" })), { label: "Pembayaran per jenis", W: 1000, L: 160 }) : '<div class="empty">Belum ada pembayaran untuk filter ini.</div>'}</div></section>
+    <section class="panel full"><header><h2>Pembayaran per jenis</h2></header><div class="body chart">${payTot ? hBars(pay.map(([k, v]) => ({ label: k, a: v, pct: Math.round(v / payTot * 100), tip: k + "\n" + rp(v) + " (" + Math.round(v / payTot * 100) + "%)" })), { label: "Pembayaran per jenis", W: 1000, L: 160 }) : '<div class="empty">Belum ada pembayaran untuk filter ini.</div>'}</div></section>
   </section>`;
 }
 function vPembayaran() {
@@ -1358,8 +1358,8 @@ function vPaySupplier() {
       <span class="row" style="gap:6px;flex:1"><label for="psQ" class="muted">Cari</label><input type="search" id="psQ" value="${esc(ps.q)}" placeholder="Supplier, No Payment, No PO, No GR" style="flex:1;min-width:180px"></span>
     </div></section>
   <section class="kpis" style="grid-template-columns:repeat(3,minmax(0,1fr))">
-    ${kpi("", "Total dibayar", rp(total), (ps.from ? fmtDate(ps.from) : "awal") + " – " + (ps.to ? fmtDate(ps.to) : "sekarang"), "coin")}
-    ${kpi("", "Supplier", String(sups), rows.length + " pembayaran", "buy")}
+    ${kpi("", "Total dibayar", rp(total), "", "coin")}
+    ${kpi("", "Supplier", String(sups), "", "buy")}
     ${kpi("", "Hari pembayaran", String(days), days ? "rata-rata " + rp(total / days) + " / hari" : "—", "ok")}
   </section>
   <section class="panel"><header><h2>Summary pembayaran per supplier</h2><span class="hint" hidden>Klik judul kolom untuk mengurutkan; klik baris untuk detail pembayaran.</span><button class="btn" id="psXlsx">Unduh Excel</button></header>

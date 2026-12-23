@@ -188,7 +188,7 @@ async function stkSave(btn) {
 function vStockFix() {
   const br = locOf(S.branch), c = stkGet("pending|" + br, () => S.db.stockPending(br)), edit = S.canWrite;
   const maps = stkGet("maps", () => S.db.itemMapList());
-  let h = `<section class="panel"><header><h2>Item GR yang belum dipasangkan</h2><span class="hint">Tanggal mulai stok: <b>${esc(fmtDate(stkStart() || "") || "—")}</b>. GR dengan tanggal kedatangan sejak tanggal itu otomatis masuk stok, kecuali yang di bawah ini.</span></header>`;
+  let h = `<section class="panel"><header><h2>Item GR yang belum dipasangkan</h2></header>`;
   if (stkLoading(c)) return h + stkLoading(c) + "</section>";
   const rows = c.data.filter(r => r.reason === "item"), items = new Map(), conv = [];
   rows.filter(r => r.reason === "item").forEach(r => { const k = r.api_item.trim().toLowerCase(); const a = items.get(k) || { api: r.api_item, n: 0, qty: 0, uom: r.uom, amount: 0, branches: new Set() }; a.n++; a.amount += num(r.amount); a.branches.add(r.branch); items.set(k, a); });

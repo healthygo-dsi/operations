@@ -379,12 +379,12 @@ function vHomePo() {
   const ki = (label, val, sub, b) => `<div class="hd-ki${b ? " click" : ""}"${b ? ` role="button" tabindex="0" title="Klik untuk rincian per PO" data-pmb="${b}" data-pmctx="home"` : ""}><span>${label}</span><b>${val}</b><small>${sub}</small></div>`;
   return `<section class="hd-top">${homeTabs()}<span style="flex:1"></span><div class="hd-date"><b>${esc(today)}</b><span class="muted"> · Batch berjalan </span><b>${esc(cur ? bFull(cur) : "—")}</b></div>
       <div class="hd-filters">${homeBisSel()}<span class="row" style="gap:6px"><label for="hBranch" class="muted">Branch</label><select id="hBranch">${homeBranchOpts(homeBranch())}</select></span>
-      <span class="row" style="gap:6px"><label for="hScope" class="muted">Cakupan</label><select id="hScope">${opt("period", "Periode " + monthLabel(period()), scope)}${opt("all", "Semua periode", scope)}</select></span>
+      <span class="row" style="gap:6px"><label for="hScope" class="muted">Periode</label><select id="hScope">${opt("period", "Periode " + monthLabel(period()), scope)}${opt("all", "Semua periode", scope)}</select></span>
       </div></section>
   <div class="hd-grid">
     <div class="hd-col">
       <section class="panel hd-card"><header><h2>Indikator utama · By PO</h2><span class="hint">${esc(scopeLbl)} · tanggal PO</span></header>
-        ${!mon ? '<div class="empty">Memuat nilai PO…</div>' : ki("Total nilai PO", rp(tot), fmt(M.po || 0) + " PO · " + fmt(M.items || 0) + " item", "total") + ki("Paid", rp(dibayar), tot ? Math.round(dibayar / tot * 100) + "% dari total" : "—", "paid")
+        ${!mon ? '<div class="empty">Memuat nilai PO…</div>' : ki("Total nilai PO", rp(tot), "", "total") + ki("Paid", rp(dibayar), tot ? Math.round(dibayar / tot * 100) + "% dari total" : "—", "paid")
           + ki("Unpaid", rp(belum), "", "unpaid") + ki("Reject", rp(M.reject || 0), "", "reject") + ki("Selisih invoice", rp(M.selisih || 0), "", "selisih")}</section>
       <section class="panel hd-card"><header><h2>Nilai PO per branch</h2></header>
         <div class="hd-legend" style="padding:0 16px"><span><i style="background:${C.reg}"></i>Regular</span><span><i style="background:${C.bulk}"></i>Bulk</span></div>${hbars(brRows)}</section>
