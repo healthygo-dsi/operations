@@ -286,13 +286,18 @@
       .on("postgres_changes", { event: "*", schema: "public", table }, p => ch.subs.forEach(s => s.change(table, p)))
       .subscribe(status => {
         const was = ch.status; ch.status = status;
-        if (status === "SUBSCRIBED" && was && was !== "SUBSCRIBED") ch.subs.forEach(s => s.reload());   // tersambung lagi -> muat ulang
+        if (status === "SUBSCRIBED" && was && was !== "SUBSCRIBED") ch.subs.forEach(s => s.reloadSoon());   // tersambung lagi -> muat ulang (digabung bila beberapa kanal sekaligus)
       });
     return (channels[table] = ch);
   }
+  // kembali ke tab: data sudah terjaga oleh realtime (kanal yang putus memuat ulang sendiri saat tersambung lagi);
+  // muat ulang penuh hanya bila tab ditinggal lebih dari 10 menit
+  let hiddenAt = 0;
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState !== "visible") return;
-    const seen = new Set(); Object.values(channels).forEach(ch => ch.subs.forEach(s => { if (!seen.has(s)) { seen.add(s); s.reload(); } }));
+    if (document.visibilityState !== "visible") { hiddenAt = Date.now(); return; }
+    if (!hiddenAt || Date.now() - hiddenAt < 10 * 60e3) return;
+    hiddenAt = 0;
+    const seen = new Set(); Object.values(channels).forEach(ch => ch.subs.forEach(s => { if (!seen.has(s)) { seen.add(s); s.reloadSoon(); } }));
   });
 
   function listen(c, filters, onDocs, onErr) {
@@ -301,7 +306,10 @@
     s.tables.forEach(tb => { rows[tb.t] = new Map(); });
     let t = null, rt = null;
     const emit = () => { clearTimeout(t); t = setTimeout(() => { if (dead.v) return; const r = {}; for (const k in rows) r[k] = [...rows[k].values()]; onDocs(s.build(r)); }, 40); };
+    let rq = null, busy = null, again = false;
     const sub = {
+      // beberapa pemicu dalam 1,5 detik (kanal tersambung lagi, tab aktif) digabung jadi satu muat ulang
+      reloadSoon() { if (rq) return; rq = setTimeout(() => { rq = null; if (busy) { again = true; return; } busy = sub.reload().finally(() => { busy = null; if (again) { again = false; sub.reloadSoon(); } }); }, 1500); },
       async reload() {
         try {
           const fresh = {};
