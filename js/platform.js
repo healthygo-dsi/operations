@@ -107,8 +107,9 @@
   // Satu entri per koleksi aplikasi: tabel sumber, cara membangun dokumen, cara menulis.
   const SPECS = {
     txns: {
-      tables: [{ t: "purchases", pk: "id", key: "purchase_id", branch: true }, { t: "payments", pk: "id", key: "id", branch: true }],
-      build: r => { const m = new Map(); for (const [id, rs] of groupBy(r.purchases, "purchase_id")) m.set(id, billFromRows(rs)); for (const p of r.payments) m.set(p.id, payFromRow(p)); return m; },
+      tables: [{ t: "purchases", pk: "id", key: "purchase_id", branch: true }, { t: "payments", pk: "id", key: "id", branch: true }, { t: "pay_outside", pk: "purchase_id", key: "purchase_id" }],
+      build: r => { const m = new Map(); for (const [id, rs] of groupBy(r.purchases, "purchase_id")) m.set(id, billFromRows(rs)); for (const p of r.payments) m.set(p.id, payFromRow(p));
+        for (const o of r.pay_outside || []) { const d = m.get(o.purchase_id); if (d && d.type === "bill") { d.paidOutside = true; d.paidOutsideNote = o.note || ""; } } return m; },
       async write(id, d) {
         if (d.type === "bill") { if (!(d.items || []).length) throw { code: "invalid", message: "PO tanpa item" }; await q(rpcB("hg_save_purchase", { p_purchase_id: id, p_rows: billToRows(d) })); }
         else if (d.type === "billpay") { const rows = await q(sb.from("payments").upsert(payToRow(id, d)).select("id")); if (!rows.length) throw denied(); }

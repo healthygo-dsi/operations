@@ -128,7 +128,9 @@ function pl(from, to) {
 }
 // PO dianggap lunas begitu Finance mencatat pembayarannya (selalu full payment; nominal boleh direvisi sesuai tagihan supplier)
 let _payArr = null, _payMap = null;
-const payIndex = () => { if (_payArr !== S.txns) { _payArr = S.txns; _payMap = new Map(); for (const p of S.txns) if (p.refId) _payMap.set(p.refId, (_payMap.get(p.refId) || 0) + num(p.total)); } return _payMap; };
+// "lunas di luar sistem" (data lama): dianggap sudah dibayar senilai tagihan, tanpa catatan pembayaran
+const payIndex = () => { if (_payArr !== S.txns) { _payArr = S.txns; _payMap = new Map(); for (const p of S.txns) if (p.refId) _payMap.set(p.refId, (_payMap.get(p.refId) || 0) + num(p.total));
+  for (const t of S.txns) if (t.paidOutside && t.type === "bill" && !_payMap.has(t.id)) _payMap.set(t.id, payTarget(t)); } return _payMap; };
 const paidFor = id => payIndex().get(id) || 0;
 // Single: lunas begitu dibayar sekali (nominal boleh beda dari PO). Bulk: lunas bila total pembayaran >= nilai PO (bisa bertahap).
 // harga final dari Finance (diskon supplier) menggantikan nilai GR; purchase yang di-reject Finance tidak ditagih
@@ -1795,7 +1797,7 @@ function openDetail(id) {
   if (t.whGr) h += `<div><span>No PO</span>${esc(t.whPo)} <button class="btn sm" data-whpo="${esc(t.whPo)}">Buka PO</button></div><div><span>No GR</span>${esc(t.whGr)}</div><div><span>Tanggal kedatangan</span>${t.arrival ? fmtDate(t.arrival) : "—"}</div><div><span>Status PO WH</span>${whStatusOf(t.whPo) || "—"}</div>`;
   h += `<div><span>Order</span>${kindOf(t) === "bulk" ? "Bulk Order" + (t.orderType ? " · " + esc(t.orderType) : "") : "Regular Order"}</div>`;
   if (t.type === "bill" && kindOf(t) === "bulk") h += `<div><span>Dibayar Finance</span>${rp(paidFor(t.id))} <span class="muted">dari ${payments.length} pembayaran</span></div>`;
-  else if (t.type === "bill" && isPaid(t) && !t.paidDirect) { const pd = paidFor(t.id), df = pd - num(t.total); h += `<div><span>Dibayar Finance</span>${rp(pd)}${df ? ` <span class="muted">(${df > 0 ? "+" : ""}${rp(df)} dari PO)</span>` : ""}</div>`; }
+  else if (t.type === "bill" && isPaid(t) && !t.paidDirect) { const pd = paidFor(t.id), df = pd - num(t.total); h += `<div><span>Dibayar Finance</span>${rp(pd)}${df ? ` <span class="muted">(${df > 0 ? "+" : ""}${rp(df)} dari PO)</span>` : ""}${t.paidOutside ? ' <span class="muted">· lunas di luar sistem</span>' : ""}</div>`; }
   if (t.due) h += `<div><span>Jatuh tempo</span>${fmtDate(t.due)}</div>`;
   if (t.refNo) h += `<div><span>Untuk</span>${esc(t.refNo)}</div>`;
   if (t.payType) h += `<div><span>Jenis pembayaran</span>${esc(t.payType)}</div>`;
