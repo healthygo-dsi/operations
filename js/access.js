@@ -680,6 +680,8 @@ function bankRowsFromCsv(text) {
   const cNo = col(/^(nomer|nomor|no\.?) ?rekening$/), cAn = col(/^nama rekening$/), cBank = col(/^bank$/), cSt = col(/^status/), cKode = col(/^kode$/);
   if (cSup < 0 || cNo < 0) throw new Error("Kolom Nama Supplier dan Nomor Rekening wajib ada.");
   const v = (r, c) => c >= 0 ? String(r[c] ?? "").trim() : "";
+  const sci = rows.slice(hi + 1).filter(r => /^\d+([.,]\d+)?E\+?\d+$/i.test(v(r, cNo))).map(r => v(r, cSup));
+  if (sci.length) throw new Error("Nomor rekening terbaca format angka Excel (mis. 1,21E+12) untuk: " + sci.slice(0, 5).join(", ") + (sci.length > 5 ? " dll" : "") + ". Ubah kolom Nomor Rekening ke format Text, ketik ulang nomornya, lalu simpan CSV lagi.");
   return rows.slice(hi + 1).map(r => ({ supplier: v(r, cSup), kategori: v(r, cKat), account_name: v(r, cAn), account_no: v(r, cNo).replace(/[^0-9A-Za-z]/g, ""), bank: v(r, cBank), kode: v(r, cKode),
     active: cSt < 0 ? true : !/tidak|non/i.test(v(r, cSt)) })).filter(r => r.supplier && r.account_no);
 }
@@ -730,7 +732,7 @@ function bankMissingPanel(ed) {
   const act = S.banks.filter(b => b.active), miss = S.supNames.filter(([n]) => !act.some(b => bankMatch(n, b)));
   const st = bankState(), q = (st.mq || "").toLowerCase(), list = miss.filter(([n]) => !q || n.toLowerCase().includes(q)), pg = paged("bankmiss", list), dr = S.bkMiss || (S.bkMiss = {});
   const inp = (n, f, ph, w) => `<input data-bkm="${esc(n)}" data-f="${f}" value="${esc((dr[n] || {})[f] || "")}" placeholder="${ph}" style="width:${w}px"${ed ? "" : " disabled"}>`;
-  return `<section class="panel"><header><h2>Supplier belum punya rekening</h2><span class="hint">${fmt(miss.length)} supplier dari data PO/GR 180 hari terakhir · isi lalu klik Simpan</span></header>
+  return `<section class="panel"><header><h2>Supplier belum punya rekening</h2><span class="hint">${fmt(miss.length)} supplier</span>${miss.length ? '<button class="btn" id="bkMissCsv">Download CSV</button>' : ""}${ed ? '<button class="btn" id="bkMissUp">Upload CSV</button>' : ""}</header>
     ${miss.length ? `<div class="body row" style="gap:6px"><label for="bkMq" class="muted">Cari</label><input type="search" id="bkMq" value="${esc(st.mq || "")}" placeholder="Nama supplier" style="flex:1;max-width:320px"></div>
     <div class="tw"><table><thead><tr><th>Supplier</th><th>PO terakhir</th><th>Nama rekening</th><th>No rekening *</th><th>Bank</th><th></th></tr></thead><tbody>${pg.rows.map(([n, c, d]) => `<tr>
       <td><b>${esc(n)}</b><div class="hint">${fmt(c)} baris PO/GR</div></td><td style="white-space:nowrap">${d ? fmtDate(d) : "—"}</td>
@@ -751,4 +753,18 @@ document.addEventListener("input", e => {
   if (el.dataset && el.dataset.bkm !== undefined) { const m = S.bkMiss || (S.bkMiss = {}); (m[el.dataset.bkm] = m[el.dataset.bkm] || {})[el.dataset.f] = el.value; return; }
   if (el.id === "bkMq") { bankState().mq = el.value; clearTimeout(S.bkT2); S.bkT2 = setTimeout(() => { const pos = el.selectionStart; render(); const x = $("#bkMq"); if (x) { x.focus(); if (pos != null) x.setSelectionRange(pos, pos); } }, 300); }
 });
-document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-bkmsave]"); if (b) bankMissSave(b); });
+document.addEventListener("click", e => {
+  const b = e.target.closest && e.target.closest("[data-bkmsave],#bkMissCsv,#bkMissUp"); if (!b) return;
+  if (b.id === "bkMissCsv") return exportBankMissCsv();
+  if (b.id === "bkMissUp") return $("#bkFile") && $("#bkFile").click();
+  bankMissSave(b);
+});
+// CSV siap isi: format sama dengan Import CSV; nomor rekening dikosongkan untuk diisi
+function exportBankMissCsv() {
+  const act = (S.banks || []).filter(b => b.active), miss = (S.supNames || []).filter(([n]) => !act.some(b => bankMatch(n, b)));
+  const q = c => '"' + String(c ?? "").replace(/"/g, '""') + '"';
+  const lines = [["Kode", "Kategori", "Nama Supplier", "Nama Rekening", "Nomor Rekening", "Bank", "Status"].map(q).join(",")]
+    .concat(miss.map(([n]) => ["", "", n, "", "", "", "Aktif"].map(q).join(",")));
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv" })); a.download = "supplier_belum_ada_rekening.csv";
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
+}
