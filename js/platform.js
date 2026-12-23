@@ -544,6 +544,17 @@
       if (event === "INITIAL_SESSION" || event === "SIGNED_IN") check(session, event === "SIGNED_IN");
     }, 0);
   });
+  // dipanggil saat server menolak akses: kalau sesi login sudah hilang/kedaluwarsa, coba perbarui; gagal → kembali ke halaman login
+  let sessChecking = false;
+  window.hgSessionCheck = async () => {
+    if (sessChecking || !current) return; sessChecking = true;
+    try {
+      const { data } = await sb.auth.getSession();
+      if (!data || !data.session) return location.reload();
+      const r = await sb.auth.refreshSession();
+      if (r.error || !r.data || !r.data.session) return location.reload();
+    } catch { } finally { setTimeout(() => { sessChecking = false; }, 60000); }
+  };
   function userChip(email, p) {
     const foot = document.querySelector(".side .foot");
     if (!foot || document.getElementById("hgUser")) return;

@@ -92,9 +92,9 @@ function homeMoney(from, to) {
   if (!S.db || !S.db.poMoney) return null;
   const key = [from, to || "", homeBranch(), S.hBis || ""].join("|");
   if (S.hmon.key === key && S.hmon.data) return S.hmon.data;
-  if (!S.hmon.loading || S.hmon.want !== key) {
+  if ((!S.hmon.loading || S.hmon.want !== key) && !(S.hmon.errKey === key && Date.now() - S.hmon.errAt < 60000)) {
     S.hmon.loading = true; S.hmon.want = key;
-    S.db.poMoney(from, to, homeBranch(), "").then(d => { if (S.hmon.want !== key) return; S.hmon.data = d; S.hmon.key = key; }).catch(() => {})
+    S.db.poMoney(from, to, homeBranch(), "").then(d => { if (S.hmon.want !== key) return; S.hmon.data = d; S.hmon.key = key; }).catch(() => { S.hmon.errKey = key; S.hmon.errAt = Date.now(); })
       .finally(() => { S.hmon.loading = false; if (S.view === "home") render(); });
   }
   return S.hmon.key === key ? S.hmon.data : null;

@@ -42,9 +42,10 @@ function whLoad(force) {
     batch: pay ? S.pyBatch || "" : "", byear: pay && !S.pyBatch ? S.byear.pyBatch || "" : "" };
   const key = JSON.stringify(o);
   if (S.wh.loading ? S.wh.loadingKey === key : (!force && S.wh.key === key && Date.now() - S.wh.at < 60000)) return;
+  if (!force && S.wh.errKey === key && Date.now() - S.wh.errAt < 60000) return;   // gagal: jangan ulang tiap render, tunggu 1 menit
   S.wh.loading = true; S.wh.loadingKey = key;
   S.db.whPage(o).then(p => { if (S.wh.loadingKey !== key) return; S.wh.page = p; S.wh.key = key; S.wh.at = Date.now(); S.wh.err = ""; (p.rows || []).forEach(r => { S.wh.status[r.no_po] = { s: r.status, g: !!r.all_gr, c: !!r.po_closed, cn: r.close_note || "" }; }); })
-    .catch(e => { S.wh.err = (e && e.message) || String(e); })
+    .catch(e => { S.wh.err = (e && e.message) || String(e); S.wh.errKey = key; S.wh.errAt = Date.now(); if (e && e.code === "permission-denied" && typeof hgSessionCheck === "function") hgSessionCheck(); })
     .finally(() => { S.wh.loading = false; if (["pembelian", "b_pembelian", "pembayaran", "b_pembayaran"].includes(S.view) || whModalOpen()) render(); });
   if (isAdmin() && S.db.whSyncStatus) S.db.whSyncStatus().then(x => { S.wh.sync = x; }).catch(() => {});
 }
