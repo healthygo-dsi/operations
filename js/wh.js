@@ -66,7 +66,7 @@ function whPanel(mode) {
   if (S.wh.st !== S.wh.stBy[m]) { S.wh.st = S.wh.stBy[m]; S.wh.pg = 1; }   // purchasing default Open, finance default In Progress
   whLoad(false); whLoadStatus(false);
   const w = S.wh, opt = (v, l, cur) => `<option value="${v}" ${v === cur ? "selected" : ""}>${l}</option>`;
-  const head = `<section class="panel"><header><h2>PO Warehouse</h2><span class="hint">${mode === "payment" ? "Klik PO, lalu klik Lunas pada GR. Bisa dibayar bila semua item PO sudah ber-GR dan tanggal kedatangan sudah diisi." : "Klik PO, isi tanggal kedatangan tiap GR (Inbound), lalu Simpan. Item GR otomatis tercatat sebagai Purchase."}</span>
+  const head = `<section class="panel"><header><h2>PO Warehouse</h2><span class="hint" hidden>${mode === "payment" ? "Klik PO, lalu klik Lunas pada GR. Bisa dibayar bila semua item PO sudah ber-GR dan tanggal kedatangan sudah diisi." : "Klik PO, isi tanggal kedatangan tiap GR (Inbound), lalu Simpan. Item GR otomatis tercatat sebagai Purchase."}</span>
       <button class="btn sm" id="whReload">${w.loading ? "Memuat…" : "Muat ulang"}</button></header>
     <div class="body row" style="gap:12px;flex-wrap:wrap">
       <span class="row" style="gap:6px"><label for="whSt" class="muted">Status</label><select id="whSt">${opt("All", "All", w.st)}${WH_STATUSES.map(k => opt(k, k, w.st)).join("")}</select></span>
@@ -113,7 +113,7 @@ function whPayHtml(noPo, mode) {
   const eff = pi.manual || pi.supplier_rule || "Full Payment", adv = BYPASS_PT.includes(eff);
   const src = pi.manual ? "diatur manual di PO ini" : pi.supplier_rule ? "otomatis dari aturan supplier " + (pi.supplier || "") : "default";
   const canSet = whCanConfirm() && mode !== "payment" && !pi.paid_gr;
-  let h = `<div class="formfoot" style="margin:10px 0;flex-wrap:wrap"><span class="row" style="gap:6px"><span class="muted">Jenis pembayaran PO</span> <b>${esc(eff)}</b> <span class="hint">(${esc(src)})</span>
+  let h = `<div class="formfoot" style="margin:10px 0;flex-wrap:wrap"><span class="row" style="gap:6px"><span class="muted">Jenis pembayaran PO</span> <b>${esc(eff)}</b>
     ${pi.bypass ? '<span class="pill type" title="PO dianggap sudah datang di tanggal PO">Bypass GR</span>' : ""}</span>`;
   if (canSet) h += `<span class="row" style="gap:6px;margin-left:auto"><label class="muted" for="whPayType">Ubah</label><select id="whPayType">
       <option value="" ${!pi.manual ? "selected" : ""}>Ikut aturan supplier (${esc(pi.supplier_rule || "Full Payment")})</option>
@@ -121,8 +121,8 @@ function whPayHtml(noPo, mode) {
       <button class="btn sm pri" id="whPaySave">Simpan</button></span>`;
   h += "</div>";
   if (pi.bypass) h += '<p class="hint" style="margin-top:-4px">Bypass GR: PO ini dianggap sudah datang di tanggal PO dengan qty dan harga PO, jadi tidak perlu No GR. GR dari Warehouse untuk PO ini diabaikan.</p>';
-  else if (adv && pi.paid_gr) h += '<p class="hint" style="margin-top:-4px">Tidak di-bypass karena GR PO ini sudah ada pembayaran.</p>';
-  else if (adv) h += '<p class="hint" style="margin-top:-4px">Sedang diproses: GR bypass dibuat otomatis dalam ±1 menit.</p>';
+  else if (adv && pi.paid_gr) h += '<p class="hint keep" style="margin-top:-4px">Tidak di-bypass karena GR PO ini sudah ada pembayaran.</p>';
+  else if (adv) h += '<p class="hint keep" style="margin-top:-4px">Sedang diproses: GR bypass dibuat otomatis dalam ±1 menit.</p>';
   return h;
 }
 async function whPaySave(btn) {
@@ -368,8 +368,6 @@ function whDecideHtml(noPo, nobuks) {
   h += "</tbody></table></div>";
   const open = recs.filter(t => canPayPO(t) && canEd(t) && kindOf(t) === "single");
   const anyOk = recs.some(t => canPayPO(t) && canEd(t));
-  if (anyOk) h += `<div class="formfoot"><span class="row" style="gap:6px"><label class="muted" for="whPayAll">Tanggal bayar untuk semua</label><input type="date" id="whPayAll" min="${todayStr()}"><button class="btn sm" id="whPayAllSet">Isi semua</button></span>
-    <span class="sum">${open.length ? open.length + " purchase Regular menunggu Finance" : ""}</span></div>`;
   return h;
 }
 async function whApprove(btn, recs) {
@@ -458,7 +456,7 @@ function whBranchMapPanel() {
   if (!S.bmap && !S.bmapLoading && S.db && S.db.bmapList) { S.bmapLoading = true; S.db.bmapList().then(l => { S.bmap = l; }).catch(() => { S.bmap = []; }).finally(() => { S.bmapLoading = false; if (S.view === "setting") render(); }); }
   const names = (S.branchDocs || []).map(b => b.name).sort();
   const sel = (id, cur) => `<select id="${id}">${names.map(n => `<option ${n === cur ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>`;
-  return `<section class="panel"><header><h2>Padanan Branch API Warehouse</h2><span class="hint">Nama branch di API Warehouse diterjemahkan ke Master Branch. CK Bumbu → DC otomatis masuk Bulk Order.</span></header>
+  return `<section class="panel"><header><h2>Padanan Branch API Warehouse</h2><span class="hint" hidden>Nama branch di API Warehouse diterjemahkan ke Master Branch. CK Bumbu → DC otomatis masuk Bulk Order.</span></header>
     ${!S.bmap ? '<div class="empty">Memuat…</div>' : `<div class="tw"><table><thead><tr><th>Branch API</th><th>Master Branch</th><th></th></tr></thead><tbody>
       ${S.bmap.map((m, i) => `<tr><td><b>${esc(m.api_name)}</b></td><td>${sel("bm_" + i, m.branch)}</td><td><button class="btn sm" data-bmsave="${i}">Simpan</button> <button class="btn sm danger" data-bmdel="${i}">Hapus</button></td></tr>`).join("")}
       <tr><td><input id="bmNewApi" placeholder="Nama branch di API"></td><td>${sel("bmNewBranch", "")}</td><td><button class="btn sm pri" id="bmAdd">Tambah</button></td></tr>

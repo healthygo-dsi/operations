@@ -322,7 +322,7 @@ function vHomeCost() {
         ${ki("Waste/box", rpBox(X.wsBox), rpR(X.waste) + " waste")}</section>
     </div>
     <div class="hd-col">
-      <section class="panel hd-card"><header><h2>Peta status budget</h2><span class="hint">Ukuran titik = jumlah box · scroll/tombol +− untuk zoom · klik titik untuk filter branch</span></header>
+      <section class="panel hd-card"><header><h2>Peta status budget</h2><span class="hint" hidden>Ukuran titik = jumlah box · scroll/tombol +− untuk zoom · klik titik untuk filter branch</span></header>
         ${homeMap(C0, hb)}${unknown.length ? `<p class="hint" style="padding:0 16px">Belum ada lokasi di peta: ${unknown.map(r => esc(r.branch)).join(", ")}</p>` : ""}</section>
       <section class="panel hd-card"><header><h2>Status budget branch</h2><span class="hint">${fmt(rowsAll.length)} branch · ${esc(P.label)}</span></header>
         <div class="hd-rings" style="grid-template-columns:repeat(3,1fr)">${ring(overN, rowsAll.length, "Over Budget", ST_COL.over, "branch")}${ring(okN, rowsAll.length, "On Budget", ST_COL.ok, "branch")}${ring(naN, rowsAll.length, "Belum lengkap", "#8a9a90", "branch")}</div></section>
@@ -335,7 +335,7 @@ function vHomeCost() {
       <section class="panel hd-card"><header><h2>Trend box</h2><span class="hint">box HG · ${P.per === "month" ? "per bulan" : "per batch"}</span></header>${T.length ? colBars(T.map(x => x.label), T.map(x => x.box), "Total box", "#2f6fb0") : '<div class="empty">Belum ada data.</div>'}</section>
     </div>
   </div>
-  <section class="panel hd-card" style="margin-top:14px"><header><h2>Per branch · ${esc(P.label)}</h2><span class="hint">urut: Over Budget dulu · klik baris untuk filter branch</span></header>
+  <section class="panel hd-card" style="margin-top:14px"><header><h2>Per branch · ${esc(P.label)}</h2><span class="hint">urut: Over Budget dulu</span></header>
     ${rows.length ? `<div class="tw"><table class="hc-tbl"><thead><tr><th>Branch</th><th class="n">Total box</th><th class="n">Direct cost</th><th class="n">Food Cost</th><th class="n">Target cost/box</th><th class="n">Food cost/box</th><th class="n">% Food cost</th><th class="n">Actual cost/box</th><th class="n">% Cost</th><th class="n">Waste/box</th><th>Status</th></tr></thead><tbody>
       ${rows.map(r => `<tr class="${r.status === "over" ? "hc-over" : ""}" data-hbranch="${esc(r.base)}" style="cursor:pointer"><td>${esc(r.branch)}</td><td class="n">${fmt(r.box)}</td><td class="n" title="${r.mw ? "Regular " + fmt(Math.round(r.direct)) + " + dari Mini Warehouse " + fmt(Math.round(r.mw)) : ""}">${fmt(Math.round(r.dTot))}</td><td class="n">${fmt(Math.round(r.pakai))}</td><td class="n">${r.target ? fmt(Math.round(r.target)) : "—"}</td><td class="n"><b>${r.fcBox == null ? "—" : fmt(Math.round(r.fcBox))}</b></td><td class="n">${pctS(r.pFc)}</td><td class="n">${r.actBox == null ? "—" : fmt(Math.round(r.actBox))}</td><td class="n">${pctS(r.pCost)}</td><td class="n">${r.wsBox == null ? "—" : fmt(Math.round(r.wsBox))}</td>
         <td>${r.status ? `<span class="hc-pill ${r.status}">${ST_LBL[r.status]}</span>` : '<span class="muted" title="Butuh box, Out/Return, dan target">Belum lengkap</span>'}</td></tr>`).join("")}</tbody></table></div>` : '<div class="empty">Belum ada data biaya di periode ini.</div>'}
@@ -390,7 +390,7 @@ function vHomePo() {
         <div class="hd-legend" style="padding:0 16px"><span><i style="background:${C.reg}"></i>Regular</span><span><i style="background:${C.bulk}"></i>Bulk</span></div>${hbars(brRows)}</section>
     </div>
     <div class="hd-col">
-      <section class="panel hd-card"><header><h2>Peta branch</h2><span class="hint">Ukuran titik = nilai PO · scroll/tombol +− untuk zoom · arahkan kursor ke titik</span></header>
+      <section class="panel hd-card"><header><h2>Peta branch</h2><span class="hint" hidden>Ukuran titik = nilai PO · scroll/tombol +− untuk zoom · arahkan kursor ke titik</span></header>
         ${map}
         ${unknown.length ? `<p class="hint" style="padding:0 16px">Belum ada lokasi di peta: ${unknown.map(r => esc(r.label)).join(", ")}</p>` : ""}</section>
       <section class="panel hd-card"><header><h2>Status PO Warehouse</h2><span class="hint">${S.hst.loading && !S.hst.data ? "Memuat…" : stTotal.toLocaleString("id-ID") + " PO sejak 1 Nov" + (scope === "all" ? "" : " · " + esc(monthLabel(period())))}</span></header>

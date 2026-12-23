@@ -32,7 +32,7 @@ function vReport() {
   if (!RP_SUBS[r.menu][r.sub]) r.sub = Object.keys(RP_SUBS[r.menu])[0];
   const opt = (v, l, cur) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(l)}</option>`;
   const isUser = r.menu === "admin";
-  return `<section class="panel"><header><h2>Tarik laporan</h2><span class="hint">Pilih menu dan sub menu, isi tanggal bila perlu, lalu klik Download Excel.</span></header>
+  return `<section class="panel"><header><h2>Tarik laporan</h2><span class="hint" hidden>Pilih menu dan sub menu, isi tanggal bila perlu, lalu klik Download Excel.</span></header>
     <div class="body row" style="gap:14px;flex-wrap:wrap">
       <span class="row" style="gap:6px"><label for="rpMenu" class="muted">Menu</label><select id="rpMenu">${rpMenus().map(k => opt(k, RP_MENUS[k], r.menu)).join("")}</select></span>
       <span class="row" style="gap:6px"><label for="rpSub" class="muted">Sub menu</label><select id="rpSub">${Object.entries(RP_SUBS[r.menu]).map(([k, l]) => opt(k, l, r.sub)).join("")}</select></span>

@@ -260,7 +260,7 @@ function openUserForm(id) {
     ${fld(id ? "Password baru" : "Password awal", `<input id="u_pw" type="text" autocomplete="new-password" placeholder="${id ? "Kosongkan bila tidak diganti" : "Minimal 6 karakter"}">`)}
     ${fld("Status", `<label class="row" style="font-weight:500;color:var(--ink)"><input type="checkbox" id="u_active" ${u.active !== false ? "checked" : ""} ${self ? "disabled" : ""}> Aktif (boleh login)</label>`)}
   </div>
-  <p class="hint" id="u_hint"></p>
+  <p class="hint keep" id="u_hint"></p>
   ${foot(id && !self ? `<button class="btn danger" id="uDel" data-id="${esc(id)}">Hapus akun</button>` : "", "uSave", `data-id="${esc(id || "")}"`)}`);
   userHint();
 }
@@ -327,7 +327,7 @@ function openBranchForm(id) {
     ${fld("Urutan", `<input id="b_order" type="number" min="0" step="1" value="${esc(b.order ?? "")}">`)}
     ${fld("Status", `<label class="row" style="font-weight:500;color:var(--ink)"><input type="checkbox" id="b_active" ${b.active !== false ? "checked" : ""}> Aktif</label>`)}
     ${fld("Dipakai brand", Object.entries(BISNIS).map(([k, l]) => `<label class="row" style="font-weight:500;color:var(--ink)"><input type="checkbox" data-bbis="${k}" ${(b.bisnis || ["HG"]).includes(k) ? "checked" : ""}> ${esc(l)}</label>`).join(""))}
-  </div>${used ? `<p class="hint">Dipakai di ${used} data/akun, jadi nama tidak bisa diganti dan tidak bisa dihapus. Nonaktifkan saja bila tidak dipakai lagi.</p>` : ""}
+  </div>${used ? `<p class="hint keep">Dipakai di ${used} data/akun, jadi nama tidak bisa diganti dan tidak bisa dihapus. Nonaktifkan saja bila tidak dipakai lagi.</p>` : ""}
   ${foot(id && !used ? `<button class="btn danger" id="bDel" data-id="${esc(id)}">Hapus</button>` : "", "bSave", `data-id="${esc(id || "")}"`)}`);
 }
 async function saveBranchDoc(btn) {
@@ -350,7 +350,7 @@ async function deleteBranchDoc(btn) {
 function setBypass() {
   if (!S.bpr) { S.bpr = { loading: true, rules: [], suppliers: [] }; S.db.supplierRules().then(d => { S.bpr = d || { rules: [], suppliers: [] }; render(); }).catch(e => { S.bpr = { err: e.message || String(e), rules: [], suppliers: [] }; render(); }); }
   const b = S.bpr, adm = isAdmin(), opts = cur => ["Advance", "Petty Cash Advance", "Marketplace"].map(k => `<option ${k === cur ? "selected" : ""}>${k}</option>`).join("");
-  return `<section class="panel"><header><h2>Bypass GR</h2><span class="hint">PO approved dengan jenis pembayaran Advance, Petty Cash Advance, atau Marketplace dianggap sudah datang di tanggal PO (qty & harga PO), tanpa No GR. GR dari Warehouse untuk PO itu diabaikan.</span></header>
+  return `<section class="panel"><header><h2>Bypass GR</h2><span class="hint" hidden>PO approved dengan jenis pembayaran Advance, Petty Cash Advance, atau Marketplace dianggap sudah datang di tanggal PO (qty & harga PO), tanpa No GR. GR dari Warehouse untuk PO itu diabaikan.</span></header>
     ${b.loading ? '<div class="empty">Memuat…</div>' : b.err ? `<div class="banner" style="margin:0 18px 18px">${esc(b.err)}</div>` : `<div class="body">
       <p class="hint" style="margin-top:0">Jenis pembayaran PO diambil dari aturan supplier di bawah. Purchasing tetap bisa mengubahnya per PO (buka PO di menu Purchase). PO yang GR aslinya sudah dibayar tidak di-bypass. Saat ini <b>${fmt(b.bypass_po || 0)} PO</b> di-bypass.</p>
       ${b.rules.length ? `<div class="tw"><table><thead><tr><th>Supplier PO</th><th>Jenis pembayaran</th><th class="n">PO approved</th><th>Diubah</th>${adm ? "<th></th>" : ""}</tr></thead><tbody>${b.rules.map(r => `<tr><td><b>${esc(r.name || r.supplier)}</b></td>
@@ -379,7 +379,7 @@ function setSesi() {
   const ex = new Set(S.idleEx.list || []), q = (S.sesQ || "").toLowerCase();
   const all = (S.users || []).slice().sort((a, b) => (a.username || "").localeCompare(b.username || ""));
   const users = all.filter(u => !q || [u.username, u.name, roleName(u.role), u.branch].join(" ").toLowerCase().includes(q) || (q === "dikecualikan" && ex.has(String(u.username).toLowerCase())));
-  return `<section class="panel"><header><h2>Sesi login</h2><span class="hint">Akun otomatis keluar setelah 30 menit tanpa aktivitas (peringatan muncul 2 menit sebelumnya). Mode TV tidak ikut keluar.</span>
+  return `<section class="panel"><header><h2>Sesi login</h2><span class="hint" hidden>Akun otomatis keluar setelah 30 menit tanpa aktivitas (peringatan muncul 2 menit sebelumnya). Mode TV tidak ikut keluar.</span>
       ${isAdmin() ? '<button class="btn pri" id="sesSave">Simpan</button>' : ""}</header>
     ${S.idleEx.loading ? '<div class="empty">Memuat…</div>' : `<div class="body"><p class="hint" style="margin-top:0">Centang username yang <b>tidak</b> ikut auto logout (mis. akun layar TV kantor). Berlaku saat akun itu login berikutnya. ${ex.size} dari ${all.length} akun dikecualikan.</p>
       <div class="row" style="gap:8px;margin-bottom:10px"><input type="search" id="sesQ" value="${esc(S.sesQ || "")}" placeholder="Cari username, nama, role, branch" style="min-width:260px">
@@ -415,7 +415,7 @@ function openVendorForm(id) {
     ${fld("Nama vendor", `<input id="v_name" value="${esc(c.name)}">`)}
     ${fld("Telepon/WA", `<input id="v_phone" value="${esc(c.phone || "")}" inputmode="tel">`)}
     ${fld("Catatan", `<input id="v_note" value="${esc(c.note || "")}" placeholder="Alamat, termin, rekening">`, true)}
-  </div>${used ? '<p class="hint">Vendor ini sudah dipakai di PO, jadi tidak bisa dihapus.</p>' : ""}
+  </div>${used ? '<p class="hint keep">Vendor ini sudah dipakai di PO, jadi tidak bisa dihapus.</p>' : ""}
   ${foot(id && !used ? `<button class="btn danger" id="vDel" data-id="${esc(id)}">Hapus</button>` : "", "vSave", `data-id="${esc(id || "")}"`)}`);
 }
 async function saveVendor(btn) {
@@ -519,7 +519,7 @@ function openRoleForm(id) {
   openModal(id ? "Ubah role" : "Role baru", `<div class="fgrid">
     ${fld("Nama role", `<input id="r_name" value="${esc(r.name)}" placeholder="Misal Kepala Dapur">`)}
     ${fld("Keterangan", `<input id="r_desc" value="${esc(r.desc || "")}">`, true)}
-  </div>${!id ? '<p class="hint">Role baru dibuat tanpa akses. Atur aksesnya di tab Akses per Role.</p>' : used ? `<p class="hint">Dipakai ${used} akun, jadi tidak bisa dihapus.</p>` : ""}
+  </div>${!id ? '<p class="hint keep">Role baru dibuat tanpa akses. Atur aksesnya di tab Akses per Role.</p>' : used ? `<p class="hint keep">Dipakai ${used} akun, jadi tidak bisa dihapus.</p>` : ""}
   ${foot(id && !used && !r.system ? `<button class="btn danger" id="rDel" data-id="${esc(id)}">Hapus</button>` : "", "rSave", `data-id="${esc(id || "")}"`)}`);
 }
 async function saveRole(btn) {
@@ -552,7 +552,7 @@ function setAkses() {
       <tr><td style="padding-left:24px">Users</td><td class="muted">Editor</td>${ids.map(() => '<td class="muted">None</td>').join("")}</tr>
       <tr><td style="padding-left:24px">Settings</td><td class="muted">Editor</td>${ids.map(() => '<td class="muted">None</td>').join("")}</tr>
     </tbody></table></div>
-    <header style="border-top:1px solid var(--line)"><h2>Akses laporan</h2><span class="hint">Centang menu laporan yang boleh ditarik. Menu Laporan tampil bila ada minimal satu yang dicentang.</span></header>
+    <header style="border-top:1px solid var(--line)"><h2>Akses laporan</h2><span class="hint" hidden>Centang menu laporan yang boleh ditarik. Menu Laporan tampil bila ada minimal satu yang dicentang.</span></header>
     <div class="tw"><table><thead><tr><th>Menu</th><th>Sub menu</th><th>Administrator</th>${ids.map(id => `<th>${esc(roleName(id))}</th>`).join("")}</tr></thead><tbody>
       ${REPORT_KEYS.map(([k, menu, sub], i) => `<tr><td>${menu !== (REPORT_KEYS[i - 1] || [])[1] ? "<b>" + esc(menu) + "</b>" : ""}</td><td>${esc(sub)}</td><td><input type="checkbox" checked disabled aria-label="Administrator ${esc(menu + " " + sub)}"></td>${ids.map(id => `<td><input type="checkbox" data-racc="${esc(id)}|${k}" ${(rd[id] || []).includes(k) ? "checked" : ""} aria-label="${esc(roleName(id) + " " + menu + " " + sub)}"></td>`).join("")}</tr>`).join("")}
     </tbody></table></div></section>
@@ -689,7 +689,7 @@ async function importBankCsv(file) {
   if (!rows.length) return toast("Tidak ada baris rekening yang valid di file.");
   openModal("Import rekening supplier", `<p>${fmt(rows.length)} rekening siap di-import dari <b>${esc(file.name)}</b>. Rekening yang sudah ada (supplier + nomor sama) akan diperbarui.</p>
     <div class="tw" style="max-height:260px"><table><thead><tr><th>Supplier</th><th>Nama rekening</th><th>No rekening</th><th>Status</th></tr></thead><tbody>${rows.slice(0, 50).map(r => `<tr><td>${esc(r.supplier)}</td><td>${esc(r.account_name)}</td><td>${esc(r.account_no)}</td><td>${r.active ? "Aktif" : "Tidak aktif"}</td></tr>`).join("")}</tbody></table></div>
-    ${rows.length > 50 ? `<p class="hint">…dan ${fmt(rows.length - 50)} baris lagi.</p>` : ""}${foot("", "bkImportGo", "")}`);
+    ${rows.length > 50 ? `<p class="hint keep">…dan ${fmt(rows.length - 50)} baris lagi.</p>` : ""}${foot("", "bkImportGo", "")}`);
   S.bkImport = rows;
 }
 async function importBankGo(btn) {

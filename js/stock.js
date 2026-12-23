@@ -112,7 +112,7 @@ function vStockTxn() {
     else {
       const avail = kind === "out" ? stkGet("avail|" + br + "|" + f.date, () => S.db.stockAvail(br, f.date)) : null, av = avail && avail.data || {};
       h += `<section class="panel"><header><h2>${f.id ? "Ubah" : "Input"} ${STK_LABEL[kind]} · ${esc(br)}</h2>
-          <span class="hint">${kind === "out" ? "Barang keluar dari gudang ke kitchen. Ditolak bila melebihi stok." : kind === "return" ? "Sisa barang dikembalikan kitchen ke gudang. Tidak boleh melebihi Out pada tanggal menu yang sama." : "Barang rusak/basi yang dibuang. Hanya rekap: tidak mengurangi stok gudang dan tidak masuk Food Cost."}</span></header>
+          <span class="hint" hidden>${kind === "out" ? "Barang keluar dari gudang ke kitchen. Ditolak bila melebihi stok." : kind === "return" ? "Sisa barang dikembalikan kitchen ke gudang. Tidak boleh melebihi Out pada tanggal menu yang sama." : "Barang rusak/basi yang dibuang. Hanya rekap: tidak mengurangi stok gudang dan tidak masuk Food Cost."}</span></header>
         <div class="body"><div class="fgrid">
           ${fld(kind === "out" ? "Tanggal keluar" : kind === "return" ? "Tanggal return" : "Tanggal waste", `<input type="date" id="stkDate" value="${esc(f.date)}">`)}
           ${menuReq ? fld("Tanggal menu", `<input type="date" id="stkMenu" value="${esc(f.menu)}">`) + `<div class="field"><label>Batch</label><div style="padding:9px 0"><b>${esc(bFull(currentBatch(f.menu || f.date)) || "—")}</b></div></div>` : `<div class="field"><label>Batch</label><div style="padding:9px 0"><b>${esc(bFull(currentBatch(f.date)) || "—")}</b></div></div>`}
@@ -153,7 +153,7 @@ function stkSheetPanel(sh, br, kind, edit) {
   const last = L ? `Terakhir sinkron ${esc(when)} (${esc(L.mode || "")}${L.by_user ? ", " + esc(L.by_user) : ""}): ${fmt(L.inserted || 0)} baru, ${fmt(L.deleted || 0)} dihapus, ${fmt(L.held || 0)} ditahan.${/^GAGAL/.test(L.status || "") ? ` <span style="color:var(--tomato)">${esc(L.status)}</span>` : ""}` : "Belum pernah sinkron.";
   const hold = sh.hold || [];
   return `<section class="panel"><header><h2>Data dari Google Sheet${br ? " · " + esc(br) : ""}</h2>
-      <span class="hint">${esc((sh.branches || []).join(" dan "))}: Out, Return dan Waste diambil dari sheet Movement Stock Warehouse HG, otomatis tiap malam. Tombol Sinkron mengambil perubahan 14 hari terakhir sekarang.</span>
+      <span class="hint" hidden>${esc((sh.branches || []).join(" dan "))}: Out, Return dan Waste diambil dari sheet Movement Stock Warehouse HG, otomatis tiap malam. Tombol Sinkron mengambil perubahan 14 hari terakhir sekarang.</span>
       ${edit && sh.live ? '<button class="btn pri sm" id="stkSheetSync">Sinkron sheet</button>' : ""}</header>
     <div class="body"><div>${sh.live ? last : '<span class="muted">Belum aktif: data sheet belum dimasukkan ke stok. Input manual masih dipakai.</span>'}</div>
     ${sh.live && hold.length ? `<details style="margin-top:10px"><summary><b style="color:var(--tomato)">${fmt(sh.hold_n)} baris sheet ditahan</b> <span class="muted">· perbaiki di sheet, lalu sinkron</span></summary>
@@ -194,12 +194,12 @@ function vStockFix() {
   rows.filter(r => r.reason === "item").forEach(r => { const k = r.api_item.trim().toLowerCase(); const a = items.get(k) || { api: r.api_item, n: 0, qty: 0, uom: r.uom, amount: 0, branches: new Set() }; a.n++; a.amount += num(r.amount); a.branches.add(r.branch); items.set(k, a); });
   if (!rows.length) h += '<div class="empty">Semua item GR sudah terpasang ke master item.</div>';
   h += `<p class="hint" style="padding:0 18px">Konversi satuan diisi di menu Stok › Stok In (filter status Perlu konversi).</p>`;
-  if (items.size) h += `<header style="border-top:1px solid var(--line)"><h2>Pasangkan item GR ke master item (${fmt(items.size)})</h2><span class="hint">Cukup sekali per nama; GR berikutnya dengan nama yang sama otomatis ikut.</span></header>
+  if (items.size) h += `<header style="border-top:1px solid var(--line)"><h2>Pasangkan item GR ke master item (${fmt(items.size)})</h2><span class="hint" hidden>Cukup sekali per nama; GR berikutnya dengan nama yang sama otomatis ikut.</span></header>
     <div class="tw"><table><thead><tr><th>Nama item di GR</th><th class="n">Baris GR</th><th>Branch</th><th class="n">Nilai (Rp)</th><th style="width:34%">Master item</th>${edit ? "<th></th>" : ""}</tr></thead><tbody>
     ${[...items.values()].sort((a, b) => b.amount - a.amount).map(a => `<tr><td><b>${esc(a.api)}</b> <span class="muted">${esc(a.uom || "")}</span></td><td class="n">${fmt(a.n)}</td><td>${esc([...a.branches].join(", "))}</td><td class="n">${fmt(a.amount)}</td>
       <td>${edit ? `<input list="stkItems" data-stkmap="${esc(a.api)}" placeholder="Pilih master item" style="width:100%" aria-label="Master item untuk ${esc(a.api)}">` : "—"}</td>${edit ? `<td><button class="btn sm pri" data-stkmapsave="${esc(a.api)}">Simpan</button></td>` : ""}</tr>`).join("")}
     </tbody></table></div>`;
-  if (conv.length) h += `<header style="border-top:1px solid var(--line)"><h2>2. Konversi satuan (${fmt(conv.length)} baris GR)</h2><span class="hint">Satuan GR beda dengan satuan master item. Isi berapa isi 1 satuan GR dalam satuan master item; total harga tetap.</span></header>
+  if (conv.length) h += `<header style="border-top:1px solid var(--line)"><h2>2. Konversi satuan (${fmt(conv.length)} baris GR)</h2><span class="hint" hidden>Satuan GR beda dengan satuan master item. Isi berapa isi 1 satuan GR dalam satuan master item; total harga tetap.</span></header>
     <div class="tw"><table><thead><tr><th>No GR</th><th>Tgl kedatangan</th><th>Branch</th><th>Item GR</th><th class="n">Qty GR</th><th>Master item</th><th>Isi 1 satuan GR</th>${edit ? "<th></th>" : ""}</tr></thead><tbody>
     ${conv.map(r => { const k = [r.nobuk, r.api_item, r.uom].join("|"); return `<tr><td style="white-space:nowrap">${esc(r.nobuk)}</td><td>${fmtDate(r.arrival_date)}</td><td>${esc(r.branch)}</td><td>${esc(r.api_item)}</td><td class="n">${q2(r.qty)} ${esc(r.uom)}</td><td>${esc(r.item)} <span class="muted">(${esc(r.item_uom)})</span></td>
       <td style="white-space:nowrap">1 ${esc(r.uom)} = ${edit ? `<input type="number" step="any" min="0" style="width:90px" data-stkconv="${esc(k)}" aria-label="Isi 1 ${esc(r.uom)} ${esc(r.api_item)}">` : "—"} ${esc(r.item_uom)}</td>
@@ -208,7 +208,7 @@ function vStockFix() {
   h += "</section>";
   // padanan tersimpan
   const m = maps && maps.data || [];
-  h += `<section class="panel"><header><h2>Padanan item tersimpan (${fmt(m.length)})</h2><span class="hint">Nama item GR yang sama persis dengan master item tidak perlu dipasangkan.</span></header>
+  h += `<section class="panel"><header><h2>Padanan item tersimpan (${fmt(m.length)})</h2><span class="hint" hidden>Nama item GR yang sama persis dengan master item tidak perlu dipasangkan.</span></header>
     ${stkLoading(maps) || (m.length ? `<div class="tw"><table><thead><tr><th>Nama item di GR</th><th>Master item</th><th>Diubah oleh</th>${edit ? "<th></th>" : ""}</tr></thead><tbody>
       ${m.map(x => `<tr><td>${esc(x.api_name)}</td><td>${esc(x.item)}</td><td class="muted">${esc(x.updated_by || "")}</td>${edit ? `<td class="n"><button class="btn sm" data-stkunmap="${esc(x.api_name)}">Hapus</button></td>` : ""}</tr>`).join("")}</tbody></table></div>` : '<div class="empty">Belum ada padanan.</div>')}
     ${stkDatalist()}</section>`;

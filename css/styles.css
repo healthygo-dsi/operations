@@ -415,3 +415,5 @@ body[data-bisnis="BK"] .hc-st.ok b,body[data-bisnis="BK"] .hc-pill.ok{color:#9a6
 body[data-bisnis="BK"] .hc-pill.ok{background:#fff4cc}
 body[data-bisnis="BK"] .brand-logo{width:112px;margin:0 auto 4px;filter:drop-shadow(0 4px 10px rgba(120,80,0,.25))}
 @media (max-width:760px){body[data-bisnis="BK"] .brand-logo{width:46px;margin:0}}
+/* keterangan panjang disembunyikan (yang penting diberi class keep); keterangan di bawah scorecard tetap */
+p.hint:not(.keep), .body.hint:not(.keep){display:none}
