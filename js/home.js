@@ -269,7 +269,7 @@ function homeTrend(P) {
     for (let i = 0; i < 6; i++) { const ms = y + "-" + pad(mo); out.unshift({ label: monthLabel(ms).replace(/ \d{4}$/, ""), batches: BATCHES.filter(b => ((batchPeriod(b) || {}).start || "").slice(0, 7) === ms) }); mo--; if (!mo) { mo = 12; y--; } }
     return out.filter(x => x.batches.length);
   }
-  const i = BATCHES.indexOf(P.b); return BATCHES.slice(Math.max(0, i - 7), i + 1).map(b => ({ label: bLabel(b), batches: [b] }));
+  const i = BATCHES.indexOf(P.b); return BATCHES.slice(Math.max(0, i - 4), i + 1).map(b => ({ label: bLabel(b), batches: [b] }));
 }
 function hbarsTarget(rows) {   // rows: [{label, v, t, st}] food cost/box vs target
   if (!rows.length) return '<div class="empty">Belum ada data.</div>';

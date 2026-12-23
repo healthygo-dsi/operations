@@ -882,7 +882,7 @@ document.addEventListener("input", e => {
 
 /* ---------- Detail Pembelian ---------- */
 function dtState() {
-  if (!S.dt) S.dt = { batch: "", cc: "", q: "", view: "po", pt: "", st: "", ot: "" };
+  if (!S.dt) S.dt = { batch: B_RECENT, cc: "", q: "", view: "po", pt: "", st: "", ot: "" };
   return S.dt;
 }
 function vDetail() {
@@ -890,7 +890,7 @@ function vDetail() {
   const opt = (v, l, cur) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(l)}</option>`;
   return `<section class="panel"><div class="body row" style="gap:14px">
       <span class="row" style="gap:6px"><label for="dtBranch" class="muted">Branch</label><select id="dtBranch">${branchOptsHtml(S.branch, "Semua branch")}</select></span>
-      <span class="row" style="gap:6px">${batchPicker("dtBatch", d.batch, { all: true })}</span>
+      <span class="row" style="gap:6px">${batchPicker("dtBatch", d.batch, { all: true, recent: true })}</span>
       <span class="row" style="gap:6px"><label for="dtPt" class="muted">Jenis pembayaran</label><select id="dtPt">${payTypeOpts(d.pt)}</select></span>
       <span class="row" style="gap:6px"><label for="dtSt" class="muted">Status</label><select id="dtSt">${statusOpts(d.st)}</select></span>
       ${isBulk() ? `<span class="row" style="gap:6px"><label for="dtOt" class="muted">Tipe order</label><select id="dtOt">${opt("", "All", d.ot)}${ORDER_TYPES.map(k => opt(k, k, d.ot)).join("")}</select></span>` : ""}
@@ -918,7 +918,7 @@ function detailRows() {
 function renderDetailTable() {
   const el = $("#dtTbl"); if (!el) return; const d = dtState(); const rows = detailRows();
   const total = rows.reduce((s, r) => s + num(r.i.amount), 0); const pos = new Set(rows.map(r => r.b.id)).size;
-  $("#dtTitle").textContent = `${rows.length} item · ${pos} PO · ${rp(total)}` + (d.batch ? " · batch " + d.batch : "") + (S.branch ? " · " + S.branch : "");
+  $("#dtTitle").textContent = `${rows.length} item · ${pos} PO · ${rp(total)}` + (d.batch ? " · " + (d.batch === B_RECENT ? "" : "batch ") + bFull(d.batch) : "") + (S.branch ? " · " + S.branch : "");
   if (!rows.length) { el.innerHTML = '<div class="empty">Tidak ada item pembelian untuk filter ini.</div>'; return; }
   if (d.view === "po") {
     const m = new Map();

@@ -19,7 +19,7 @@ const RP_ALL = { single: { po: "PO per item (By PO)", payment: "Payment", detail
 const rpStatus = t => t.rejected ? "Reject" : isPaid(t) ? "Paid" : paidFor(t.id) > 0 ? "Dicicil" : "Unpaid";
 const rpPaid = t => round(t.paidDirect ? num(t.total) : paidFor(t.id));
 const rpSelisih = t => isPaid(t) ? round(num(t.total) - rpPaid(t)) : 0;
-const rpState = () => S.rp || (S.rp = { menu: "single", sub: "purchase", from: "", to: "" });
+const rpState = () => S.rp || (S.rp = { menu: "single", sub: "purchase", from: "", to: "", batch: B_RECENT });
 // hanya menu & sub menu yang dicentang di Settings › Akses per Role › Akses laporan
 const rpSubs = m => Object.fromEntries(Object.entries(RP_ALL[m] || {}).filter(([k]) => myReports().includes(m + "." + k)));
 const rpMenus = () => Object.keys(RP_MENUS).filter(m => Object.keys(rpSubs(m)).length);
@@ -42,7 +42,7 @@ function vReport() {
       <span class="row" style="gap:6px"><label for="rpFrom" class="muted">Dari tanggal</label><input type="date" id="rpFrom" value="${esc(r.from)}"></span>
       <span class="row" style="gap:6px"><label for="rpTo" class="muted">Sampai</label><input type="date" id="rpTo" value="${esc(r.to)}"></span>
       ${r.from || r.to ? '<button class="btn sm" id="rpClear">Kosongkan tanggal</button>' : ""}
-      ${isUser ? "" : `<span class="row" style="gap:6px">${batchPicker("rpBatch", r.batch || "", { all: true })}</span>`}
+      ${isUser ? "" : `<span class="row" style="gap:6px">${batchPicker("rpBatch", r.batch || "", { all: true, recent: true })}</span>`}
       <span style="flex:1"></span>
       <button class="btn pri" id="rpDownload">Download Excel</button>
     </div>
@@ -99,7 +99,7 @@ function reportData() {
       t.invoiceDate || "", t.invoiceNo || "", t.payBank || "", t.payNote || "", i.cat || ""])));
   }
   const per = r.from || r.to ? (r.from ? fmtDate(r.from) : "awal") + " – " + (r.to ? fmtDate(r.to) : "sekarang") : "semua periode";
-  const bl = r.batch ? " · batch " + (bFull(r.batch) || r.batch) : S.byear.rpBatch ? " · tahun " + S.byear.rpBatch : "";
+  const bl = r.batch ? " · " + (r.batch === B_RECENT ? "" : "batch ") + (bFull(r.batch) || r.batch) : S.byear.rpBatch ? " · tahun " + S.byear.rpBatch : "";
   return { title, cols, rows, note: `${S.branch || "Semua branch"} · ${per}${bl}` };
 }
 

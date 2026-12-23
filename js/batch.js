@@ -12,7 +12,11 @@ let BINFO = new Map();                                         // kode batch -> 
 const bKey = (y, n) => y + "-B" + String(n).padStart(2, "0");
 const bYearOf = k => { const m = String(k || "").match(/^(\d{4})-/); return m ? +m[1] : 0; };
 const bLabel = k => { const m = String(k || "").match(/B\d+$/); return m ? m[0] : String(k || ""); };
-const bFull = k => k ? (bYearOf(k) ? bLabel(k) + " · " + bYearOf(k) : bLabel(k)) : "";
+const B_RECENT = "__5";   // pilihan filter "5 batch terakhir" (= data yang dimuat saat login)
+const bFull = k => k === B_RECENT ? "5 batch terakhir" : k ? (bYearOf(k) ? bLabel(k) + " · " + bYearOf(k) : bLabel(k)) : "";
+// batch potong jendela data (batch ke-5 terakhir yang sudah dimulai)
+const winCut = () => { const w = S.db && S.db.txnsWin ? S.db.txnsWin() : null; if (w && w.cut) return w.cut;
+  const started = BATCHES.filter(k => (batchPeriod(k) || {}).start <= todayStr()); return started.length >= 5 ? started[started.length - 5] : (started[0] || ""); };
 const shortDate = d => d ? new Date(d + "T00:00:00").toLocaleDateString("id-ID", { day: "numeric", month: "short" }) : "";
 const batchRangeShort = k => { const p = BINFO.get(k); return p ? shortDate(p.start) + " – " + shortDate(p.end) : ""; };
 const dayName = d => new Date(d + "T00:00:00").toLocaleDateString("id-ID", { weekday: "long" });
@@ -40,7 +44,7 @@ function openBatches() {
   return BATCHES.slice(Math.max(0, i - 2), i + 3).reverse();   // 2 batch sebelum, batch berjalan, 2 batch sesudah
 }
 const allowedBatches = () => openBatches();   // berlaku untuk semua role, termasuk administrator
-const bMatch = (k, f, yr) => f ? (k || "") === f : (!yr || bYearOf(k) === +yr);
+const bMatch = (k, f, yr) => f === B_RECENT ? (k || "") >= winCut() : f ? (k || "") === f : (!yr || bYearOf(k) === +yr);
 const defaultBatch = list => { const c = currentBatch(); return list.includes(c) ? c : (list[0] || ""); };
 
 /* Pemilih tahun + batch.
@@ -57,7 +61,7 @@ function batchPicker(id, cur, opt = {}) {
   const shown = list.filter(k => !yr || bYearOf(k) === +yr).reverse();
   const o = (v, l, c) => `<option value="${esc(v)}" ${String(v) === String(c) ? "selected" : ""}>${esc(l)}</option>`;
   return `<label for="${id}Y" class="muted">Tahun</label><select id="${id}Y" data-byear="${id}">${opt.all ? o("", "Semua tahun", yr) : ""}${years.map(y => o(y, y, yr)).join("")}</select>`
-    + `<label for="${id}" class="muted" style="margin-left:6px">Batch</label><select id="${id}">${opt.all ? o("", "Semua batch", cur) : ""}${shown.map(k => o(k, bLabel(k) + (batchRangeShort(k) ? " (" + batchRangeShort(k) + ")" : yr ? "" : " · " + bYearOf(k)), cur)).join("")}</select>`;
+    + `<label for="${id}" class="muted" style="margin-left:6px">Batch</label><select id="${id}">${opt.recent && !yr ? o(B_RECENT, "5 batch terakhir", cur) : ""}${opt.all ? o("", "Semua batch", cur) : ""}${shown.map(k => o(k, bLabel(k) + (batchRangeShort(k) ? " (" + batchRangeShort(k) + ")" : yr ? "" : " · " + bYearOf(k)), cur)).join("")}</select>`;
 }
 // setelah tahun diganti: filter -> "semua batch" di tahun itu; input -> batch terbaru di tahun itu
 const BATCH_HOOKS = {

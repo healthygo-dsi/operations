@@ -44,7 +44,7 @@ function whLoad(force) {
   if (S.wh.loading ? S.wh.loadingKey === key : (!force && S.wh.key === key && Date.now() - S.wh.at < 60000)) return;
   if (!force && S.wh.errKey === key && Date.now() - S.wh.errAt < 60000) return;   // gagal: jangan ulang tiap render, tunggu 1 menit
   S.wh.loading = true; S.wh.loadingKey = key;
-  S.db.whPage(o).then(p => { if (S.wh.loadingKey !== key) return; S.wh.page = p; S.wh.key = key; S.wh.at = Date.now(); S.wh.err = ""; (p.rows || []).forEach(r => { S.wh.status[r.no_po] = { s: r.status, g: !!r.all_gr, c: !!r.po_closed, cn: r.close_note || "" }; }); })
+  S.db.whPage(o).then(p => { if (S.wh.loadingKey !== key) return; S.wh.page = p; if (typeof txEnsurePos === "function") txEnsurePos(p.rows); S.wh.key = key; S.wh.at = Date.now(); S.wh.err = ""; (p.rows || []).forEach(r => { S.wh.status[r.no_po] = { s: r.status, g: !!r.all_gr, c: !!r.po_closed, cn: r.close_note || "" }; }); })
     .catch(e => { S.wh.err = (e && e.message) || String(e); S.wh.errKey = key; S.wh.errAt = Date.now(); if (e && e.code === "permission-denied" && typeof hgSessionCheck === "function") hgSessionCheck(); })
     .finally(() => { S.wh.loading = false; if (["pembelian", "b_pembelian", "pembayaran", "b_pembayaran"].includes(S.view) || whModalOpen()) render(); });
   if (isAdmin() && S.db.whSyncStatus) S.db.whSyncStatus().then(x => { S.wh.sync = x; }).catch(() => {});
@@ -97,7 +97,8 @@ async function whOpen(noPo, mode) {
   S.wh.openPo = noPo; S.wh.openMode = mode; S.wh.openRow = ((S.wh.page && S.wh.page.rows) || []).find(x => x.no_po === noPo) || null;
   if (!S.wh.openRow && S.db.whStatus) S.db.whStatus([noPo]).then(m => { Object.assign(S.wh.status, m); if (whModalOpen()) whRenderModal(); }).catch(() => {});
   openModal("PO Warehouse " + noPo, '<div class="empty">Memuat…</div>');
-  try { S.wh.detail[noPo] = await S.db.whDetail(noPo); } catch (e) { $("#mBody").innerHTML = `<div class="banner">${esc(e.message || e)}</div>`; return; }
+  try { [S.wh.detail[noPo]] = await Promise.all([S.db.whDetail(noPo), typeof txEnsurePos === "function" ? txEnsurePos([S.wh.openRow || { no_po: noPo }]) : null]); } catch (e) { $("#mBody").innerHTML = `<div class="banner">${esc(e.message || e)}</div>`; return; }
+  if (S.wh.openPo !== noPo) return;
   whRenderModal();
   whLoadItems(noPo);
   whLoadPay(noPo);

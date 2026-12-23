@@ -108,6 +108,7 @@
   const SPECS = {
     txns: {
       tables: [{ t: "purchases", pk: "id", key: "purchase_id", branch: true }, { t: "payments", pk: "id", key: "id", branch: true }, { t: "pay_outside", pk: "purchase_id", key: "purchase_id" }],
+      win: true,
       build: r => { const m = new Map(); for (const [id, rs] of groupBy(r.purchases, "purchase_id")) m.set(id, billFromRows(rs)); for (const p of r.payments) m.set(p.id, payFromRow(p));
         for (const o of r.pay_outside || []) { const d = m.get(o.purchase_id); if (d && d.type === "bill") { d.paidOutside = true; d.paidOutsideNote = o.note || ""; } } return m; },
       async write(id, d) {
@@ -200,16 +201,68 @@
 
   /* ---- membaca ---- */
   const PAGE = 1000;
-  async function fetchTable(tb, filters) {
+  async function fetchTable(tb, filters, mod) {
     const out = [];
     for (let from = 0; ; from += PAGE) {
       let qq = sb.from(tb.t).select("*").order(tb.pk).range(from, from + PAGE - 1);
       if (qq.setHeader) qq = qq.setHeader("x-bisnis", "ALL");
       for (const [col, v] of filters) qq = qq.eq(col, v);
+      if (mod) qq = mod(qq);
       const data = await q(qq);
       out.push(...data);
       if (data.length < PAGE) return out;
     }
+  }
+  const chunks = (arr, n) => { const r = []; for (let i = 0; i < arr.length; i += n) r.push(arr.slice(i, i + n)); return r; };
+  async function fetchIn(tb, filters, col, vals) {
+    const out = [];
+    for (const c of chunks(vals, 150)) out.push(...await fetchTable(tb, filters, qq => qq.in(col, c)));
+    return out;
+  }
+  async function rpcRows(fn, args, filters) {
+    let b = _rpc(fn, args); if (b && b.setHeader) b = b.setHeader("x-bisnis", "ALL");
+    return ((await q(b)) || []).filter(r => filters.every(([c, v]) => r[c] === v));
+  }
+
+  /* ---- transaksi: hanya N batch terakhir + purchase lama yang belum lunas; batch / PO lama diambil saat dibutuhkan ---- */
+  const WIN_N = 5;
+  const TXW = { cut: null, start: null, all: false, batches: new Set(), pos: new Set(), ready: false };
+  window.HG_TXW = TXW;
+  // ambil baris txns untuk satu permintaan: {win:true} = jendela awal, {batches:[...]}, {pos:[...]}
+  async function txnsFetch(spec, filters, req) {
+    const F = tb => tableFilters(tb, filters);
+    const [tP, tY, tO] = spec.tables;
+    const out = { purchases: [], payments: [], pay_outside: [] };
+    if (req.win) {
+      const [a, b, c, d, e] = await Promise.all([
+        fetchTable(tP, F(tP), qq => qq.or(`batch.gte.${TXW.cut},po_date.gte.${TXW.start}`)), rpcRows("hg_open_old", { p_cut: TXW.cut }, F(tP)),
+        fetchTable(tY, F(tY), qq => qq.or(`batch.gte.${TXW.cut},pay_date.gte.${TXW.start}`)), rpcRows("hg_open_old_pay", { p_cut: TXW.cut }, F(tY)),
+        fetchTable(tO, F(tO))]);
+      out.purchases = a.concat(b); out.payments = c.concat(d); out.pay_outside = e;
+    }
+    if (req.batches && req.batches.length) {
+      const [a, b] = await Promise.all([fetchIn(tP, F(tP), "batch", req.batches), fetchIn(tY, F(tY), "batch", req.batches)]);
+      out.purchases.push(...a); out.payments.push(...b);
+    }
+    if (req.pos && req.pos.length) {
+      const a = await fetchIn(tP, F(tP), "wh_po_no", req.pos);
+      out.purchases.push(...a);
+      const ids = [...new Set(a.map(r => r.purchase_id))];
+      if (ids.length) out.payments.push(...await fetchIn(tY, F(tY), "purchase_id", ids));
+    }
+    return out;
+  }
+  const txnsSubs = new Set();
+  // dipanggil aplikasi: muat batch / PO lama, atau semua data ({all:true})
+  async function txnsMore(req) {
+    if (TXW.all) return false;
+    if (req.all) { TXW.all = true; await Promise.all([...txnsSubs].map(s => s.reload())); return true; }
+    const nb = (req.batches || []).filter(k => k && TXW.cut && k < TXW.cut && !TXW.batches.has(k));
+    const np = (req.pos || []).filter(k => k && !TXW.pos.has(k));
+    if (!nb.length && !np.length) return false;
+    nb.forEach(k => TXW.batches.add(k)); np.forEach(k => TXW.pos.add(k));
+    await Promise.all([...txnsSubs].map(s => s.more({ batches: nb, pos: np })));
+    return true;
   }
   // filter where("branch", ...) dari aplikasi hanya diterapkan ke tabel yang punya kolom branch
   const tableFilters = (tb, filters) => filters.filter(([f]) => f === "branch" ? tb.branch : true).map(([f, v]) => [f === "id" ? tb.key : f, v]);
@@ -244,6 +297,7 @@
 
   function listen(c, filters, onDocs, onErr) {
     const s = spec(c), rows = {}, dead = { v: false };
+    const win = !!s.win && !filters.some(([f]) => f === "id");
     s.tables.forEach(tb => { rows[tb.t] = new Map(); });
     let t = null, rt = null;
     const emit = () => { clearTimeout(t); t = setTimeout(() => { if (dead.v) return; const r = {}; for (const k in rows) r[k] = [...rows[k].values()]; onDocs(s.build(r)); }, 40); };
@@ -251,8 +305,19 @@
       async reload() {
         try {
           const fresh = {};
-          await Promise.all(s.tables.map(async tb => { fresh[tb.t] = await fetchTable(tb, tableFilters(tb, filters)); }));
+          if (win && !TXW.all && !TXW.cut) { const wi = await q(rpcB("hg_win_info", { p_n: WIN_N })); if (wi && wi.cut && wi.start) { TXW.cut = wi.cut; TXW.start = wi.start; } else TXW.all = true; }
+          if (win && !TXW.all) Object.assign(fresh, await txnsFetch(s, filters, { win: true, batches: [...TXW.batches], pos: [...TXW.pos] }));
+          else await Promise.all(s.tables.map(async tb => { fresh[tb.t] = await fetchTable(tb, tableFilters(tb, filters)); }));
           s.tables.forEach(tb => { rows[tb.t] = new Map(fresh[tb.t].map(x => [x[tb.pk], x])); });
+          if (win) TXW.ready = true;
+          emit();
+        } catch (e) { if (onErr) onErr(e); }
+      },
+      async more(req) {
+        if (!win) return;
+        try {
+          const add = await txnsFetch(s, filters, req);
+          s.tables.forEach(tb => (add[tb.t] || []).forEach(x => rows[tb.t].set(x[tb.pk], x)));
           emit();
         } catch (e) { if (onErr) onErr(e); }
       },
@@ -267,8 +332,9 @@
       }
     };
     s.tables.forEach(tb => tableChannel(tb.t).subs.add(sub));
+    if (win) txnsSubs.add(sub);
     sub.reload();
-    return () => { dead.v = true; s.tables.forEach(tb => channels[tb.t] && channels[tb.t].subs.delete(sub)); };
+    return () => { dead.v = true; txnsSubs.delete(sub); s.tables.forEach(tb => channels[tb.t] && channels[tb.t].subs.delete(sub)); };
   }
 
   function docRef(c, id) {
@@ -298,6 +364,7 @@
   }
   const db = {
     collection: c => query(c, []),
+    txnsMore, txnsWin: () => TXW,
     doc: path => { const [c, id] = path.split("/"); return docRef(c, id); },
     batch() {   // dijalankan berurutan (bukan atomik)
       const ops = [];
