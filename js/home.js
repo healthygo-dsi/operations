@@ -309,16 +309,16 @@ function vHomeCost() {
   h += `<div class="hd-grid">
     <div class="hd-col">
       <section class="panel hd-card"><header><h2>Indikator utama · Cost</h2><span class="hint">${esc(P.label)} · ${esc(hb || "semua branch")}</span></header>
-        <div class="hc-st ${stCls}"><span>Status</span><b>${X.status === "over" ? "⚠ " : ""}${ST_LBL[X.status]}</b><small>${X.status ? (X.status === "over" ? "Food cost/box di atas target " + rpR(X.fcBox - X.target) : "Sisa " + rpR(X.target - X.fcBox) + "/box dari target") : "butuh box, Out/Return, dan target"}</small></div>
+        <div class="hc-st ${stCls}"><span>Status</span><b>${X.status === "over" ? "⚠ " : ""}${ST_LBL[X.status]}</b><small>${X.status ? (X.status === "over" ? "Food cost/box di atas target " + rpR(X.fcBox - X.target) : "Sisa " + rpR(X.target - X.fcBox) + "/box dari target") : ""}</small></div>
         ${ki("Total box", fmt(X.box), cmp(X.box, Xp && Xp.box, fmt, false))}
-        ${ki("Direct cost", rpR(X.dTot), (X.mw ? "Regular " + hdRp(X.direct) + " · dari Mini Warehouse " + hdRp(X.mw) + " · " : "") + cmp(X.dTot, Xp && Xp.dTot, v => hdRp(v)))}
-        ${!hb ? ki("Direct cost DC", rpR(C0.dcDirect), "pembelian Bulk DC (CK Bumbu) · " + cmp(C0.dcDirect, P.prev.length ? Cp.dcDirect : null, v => hdRp(v))) : ""}
-        ${ki("Food Cost", rpR(X.pakai), (X.src === "audit" ? "Stok opname audit" : X.src === "campuran" ? "Audit + sementara Out − Return (" + X.nSys + " belum diaudit)" : "Sementara Out − Return (stok audit belum diisi)") + (X.nRev ? " · pakai revisi Tim WH di " + X.nRev + " batch" : "") + (X.revWait ? " · memuat revisi…" : "") + " · " + cmp(X.pakai, Xp && Xp.pakai, v => hdRp(v)))}
-        ${ki("Target cost/box", X.target ? rpR(X.target) : "—", X.target ? "dari Cost Recap" : "isi di Cost Recap")}
+        ${ki("Direct cost", rpR(X.dTot), cmp(X.dTot, Xp && Xp.dTot, v => hdRp(v)))}
+        ${!hb ? ki("Direct cost DC", rpR(C0.dcDirect), cmp(C0.dcDirect, P.prev.length ? Cp.dcDirect : null, v => hdRp(v))) : ""}
+        ${ki("Food Cost", rpR(X.pakai), cmp(X.pakai, Xp && Xp.pakai, v => hdRp(v)))}
+        ${ki("Target cost/box", X.target ? rpR(X.target) : "—", "")}
         ${ki("Food cost/box", rpBox(X.fcBox), cmp(X.fcBox, Xp && Xp.fcBox, rpR), X.status === "over" ? "bad" : "")}
-        ${ki("% Food cost", pctS(X.pFc), X.avg ? "food cost/box ÷ avg price " + rpR(X.avg) : "isi avg price di Cost Recap")}
+        ${ki("% Food cost", pctS(X.pFc), "")}
         ${ki("Actual cost/box", rpBox(X.actBox), cmp(X.actBox, Xp && Xp.actBox, rpR))}
-        ${ki("% Cost", pctS(X.pCost), "actual cost/box ÷ avg price")}
+        ${ki("% Cost", pctS(X.pCost), "")}
         ${ki("Waste/box", rpBox(X.wsBox), rpR(X.waste) + " waste")}</section>
     </div>
     <div class="hd-col">
@@ -385,7 +385,7 @@ function vHomePo() {
     <div class="hd-col">
       <section class="panel hd-card"><header><h2>Indikator utama · By PO</h2><span class="hint">${esc(scopeLbl)} · tanggal PO</span></header>
         ${!mon ? '<div class="empty">Memuat nilai PO…</div>' : ki("Total nilai PO", rp(tot), fmt(M.po || 0) + " PO · " + fmt(M.items || 0) + " item", "total") + ki("Paid", rp(dibayar), tot ? Math.round(dibayar / tot * 100) + "% dari total" : "—", "paid")
-          + ki("Unpaid", rp(belum), "belum dibayar & belum di-reject", "unpaid") + ki("Reject", rp(M.reject || 0), "item ditolak / batal / qty kurang", "reject") + ki("Selisih invoice", rp(M.selisih || 0), "nilai PO item lunas − nominal dibayar", "selisih")}</section>
+          + ki("Unpaid", rp(belum), "", "unpaid") + ki("Reject", rp(M.reject || 0), "", "reject") + ki("Selisih invoice", rp(M.selisih || 0), "", "selisih")}</section>
       <section class="panel hd-card"><header><h2>Nilai PO per branch</h2></header>
         <div class="hd-legend" style="padding:0 16px"><span><i style="background:${C.reg}"></i>Regular</span><span><i style="background:${C.bulk}"></i>Bulk</span></div>${hbars(brRows)}</section>
     </div>

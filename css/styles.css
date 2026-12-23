@@ -417,3 +417,4 @@ body[data-bisnis="BK"] .brand-logo{width:112px;margin:0 auto 4px;filter:drop-sha
 @media (max-width:760px){body[data-bisnis="BK"] .brand-logo{width:46px;margin:0}}
 /* keterangan panjang disembunyikan (yang penting diberi class keep); keterangan di bawah scorecard tetap */
 p.hint:not(.keep), .body.hint:not(.keep){display:none}
+.rc-src.nosrc tr > :last-child{display:none}

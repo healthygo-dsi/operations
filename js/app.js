@@ -102,7 +102,10 @@ const accLabel = c => S.acc[c] ? c + " · " + S.acc[c].name : c;
 const contactName = id => (S.contacts.find(c => c.id === id) || {}).name || "";
 const kasAccounts = () => S.accounts.filter(a => a.kas);
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, 2800); }
-function setStatus(msg, warn) { const s = $("#status"); s.textContent = msg; s.classList.toggle("warn", !!warn); }
+function setStatus(msg, warn) { const s = $("#status"); s.textContent = msg; s.classList.toggle("warn", !!warn); S.connMsg = warn ? null : msg; }
+// status koneksi mengikuti jaringan browser
+window.addEventListener("offline", () => setStatus("Disconnected", true));
+window.addEventListener("online", () => { if (S.ready && S.ready.t) setStatus("Connected"); });
 
 /* ---------- accounting core ---------- */
 function balances(from, to) {
@@ -728,7 +731,7 @@ function vRecap() {
       ${inp0 ? (() => { const lk = rcLockedOf(inp0.id), hf = canDeletePay();
         return `<button class="btn" id="rcCopy">Salin tabel</button>${lk ? `<span class="pill late" title="Dikunci ${esc(lk.lockedBy || "")}">🔒 Terkunci</span>` : ""}
         <button class="btn" id="rcLockAll" title="Status kunci Cost Recap semua branch batch ini${hf ? "; lock / unlock" : ""}">${lk ? "🔒" : "🔓"} Kunci recap</button>
-        <button class="btn pri" id="rcSave" ${S.canWrite && !lk ? "" : "disabled"}${lk ? ' title="Recap terkunci"' : ""}>Simpan recap</button>`; })() : ""}
+        <button class="btn pri" id="rcSave" ${(S.canWrite || (S.db && canDeletePay())) && !lk ? "" : "disabled"}${lk ? ' title="Recap terkunci"' : ""}>Simpan recap</button>`; })() : ""}
     </div></section>`;
   if (!S.branch) return head + '<section class="panel"><div class="empty">Pilih branch dulu untuk melihat recap cost.</div></section>';
   S.rcDraft[inp0.id] = inp0;
@@ -742,7 +745,8 @@ function renderRecap() {
   const per = v => d.porsi ? v / d.porsi : 0; const pct = (a, b) => b ? (a / b * 100).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + "%" : "—";
   const tg = c => num(inp.targets[c]); const tgTotal = RC_COLS.reduce((s, c) => s + tg(c), 0);
   // target cost/box & revisi food cost: hanya Head Finance / Administrator (dikunci juga di database)
-  const numIn = (key, val, label, w = 110) => { const lock = !!lk || (/^(t|fr):/.test(key) && !canDeletePay());
+  // target & revisi food cost: Head Finance / Administrator (walau akses menu Cost Recap hanya lihat); isian lain: role yang bisa edit Cost Recap
+  const numIn = (key, val, label, w = 110) => { const lock = !!lk || (/^(t|fr):/.test(key) ? !canDeletePay() : !S.canWrite);
     return `<input type="number" min="0" step="any" class="rcin" data-rc="${key}" value="${esc(val)}" placeholder="${lock ? "" : "isi"}" aria-label="${esc(label)}" style="width:${w}px;text-align:right"${lock ? ` disabled title="${lk ? "Recap terkunci" : "Hanya Head Finance / Administrator yang bisa mengubah"}"` : ""}>`; };
   const cells = (o, f = fmt) => RC_COLS.map(c => `<td class="n">${f(o[c])}</td>`).join("");
   const kpi = (cls, label, val, sub) => `<div class="kpi ${cls}"><span>${label}</span><b>${val}</b><small>${sub}</small></div>`;
@@ -766,16 +770,16 @@ function renderRecap() {
   el.innerHTML = lkBanner + `
   <section class="kpis" aria-label="Ringkasan recap cost" style="grid-template-columns:repeat(4,minmax(0,1fr))">
     ${kpiCard("", "Direct cost", rp(d.direct), d.bills.length + " PO · " + esc(S.branch) + " " + esc(S.stkBatch) + ` <button type="button" data-rcfin aria-expanded="${S.rcFinOpen ? "true" : "false"}" title="Info harga final Finance" style="padding:0 4px;font-size:12px;background:none;border:0;cursor:pointer;color:inherit">${S.rcFinOpen ? "▴" : "▾"}</button>` + (S.rcFinOpen ? "<br>" + finNote : ""), "buy")}
-    ${kpiCard("", "Indirect cost", rp(d.indirect), "Packaging, Non Food, dll.", "layers")}
+    ${kpiCard("", "Indirect cost", rp(d.indirect), "", "layers")}
     ${kpiCard("warn", "Total cost batch", rp(d.costTotal), d.porsi ? rp(cpb) + " per box" : "Data box batch ini belum ada", "coin")}
     ${kpiCard(!d.income ? "" : d.costTotal / d.income > 0.5 ? "bad" : "good", "% Cost", pct(d.costTotal, d.income), d.income ? "dari est. income " + rp(d.income) : "Isi avg price", "pct")}
   </section>
   <section class="cgrid">
-    <section class="panel"><header><h2>Cost per box vs target</h2>${legend([["var(--c-paid)", "Di bawah target"], ["var(--tomato)", "Melebihi target"]])}<p>Garis tegak = target cost/box. ${d.porsi ? "" : "Isi total porsi agar cost/box terhitung."}</p></header>
+    <section class="panel"><header><h2>Cost per box vs target</h2>${legend([["var(--c-paid)", "Di bawah target"], ["var(--tomato)", "Melebihi target"]])}</header>
       <div class="body chart">${targetBars(RC_COLS.map(c => ({ label: c, actual: per(d.total[c]), target: tg(c) })))}</div></section>
-    <section class="panel"><header><h2>Cost harian</h2>${legend([["var(--c-paid)", "Paid"], ["var(--c-pend)", "Unpaid"]])}<p>${esc(batchRangeLabel(S.stkBatch))}</p></header>
+    <section class="panel"><header><h2>Cost harian</h2>${legend([["var(--c-paid)", "Paid"], ["var(--c-pend)", "Unpaid"]])}</header>
       <div class="body chart">${!d.days.some(r => r.total > 0) ? `<div class="empty">Belum ada PO bertanggal ${esc(batchRangeLabel(S.stkBatch))}.${d.other.n ? " Ada " + d.other.n + " PO batch ini bertanggal di luar periode; lihat baris bertanda \"di luar batch\" di tabel Direct Cost." : ""}</div>` : stackCols(d.days.map((r, i) => ({ label: ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"][new Date(r.date + "T00:00:00").getDay()] + " " + (+r.date.slice(8)), a: r.paid, b: r.unpaid })))}</div></section>
-    <section class="panel"><header><h2>Alur stok</h2>${legend([["var(--c-paid)", "Masuk"], ["var(--c-pend)", "Keluar"], ["var(--ink)", "Saldo"]])}<p>Stok sebelumnya + purchase − food cost = sisa seharusnya, dibandingkan sisa aktual.</p></header>
+    <section class="panel"><header><h2>Alur stok</h2>${legend([["var(--c-paid)", "Masuk"], ["var(--c-pend)", "Keluar"], ["var(--ink)", "Saldo"]])}</header>
       <div class="body chart">${waterfall([{ label: "Stok sebelumnya", v: d.tAwal, kind: "up" }, { label: "Purchase", v: d.direct, kind: "up" }, { label: "Food cost", v: d.food, kind: "down" }, { label: "Sisa seharusnya", v: d.seharusnya, kind: "total" }, { label: "Sisa aktual", v: d.tSisa, kind: "total" }])}
       <div class="row" style="justify-content:center;margin-top:8px"><span class="pill ${Math.abs(d.variance) < 1 ? "ok" : d.variance > 0 ? "late" : "due"}">Variance ${rp(d.variance)}${d.food ? " · " + pct(d.variance, d.food) + " dari food cost" : ""}</span></div></div></section>
     <section class="panel"><header><h2>Rekap cost batch ${esc(S.stkBatch)}</h2></header>
@@ -797,8 +801,8 @@ function renderRecap() {
     <p class="hint" style="padding:0 18px">Baris harian diambil dari PO branch ini dengan batch ${esc(S.stkBatch)} (${esc(batchRangeLabel(S.stkBatch))}), dikelompokkan dari kategori item. Paid/Unpaid mengikuti status pembayaran PO. Gas LPG/Alam diisi manual per tanggal (kolom Gas, dihitung lunas). Sisa Budget (Rp) = target/box × total porsi − total cost.${d.porsi ? "" : " Isi <b>Total porsi</b> di bawah agar nilai per box terhitung."}</p>
   </section>
 
-  <section class="panel"><header><h2>Stok &amp; Food Cost</h2></header>
-    <div class="tw"><table class="rct"><thead>${H}<th>Sumber</th></tr></thead><tbody>
+  <section class="panel"><header><h2>Stok &amp; Food Cost</h2><button class="btn sm" id="rcSrcTg" aria-expanded="${S.rcSrc ? "true" : "false"}">${S.rcSrc ? "Sembunyikan sumber" : "Tampilkan sumber"}</button></header>
+    <div class="tw"><table class="rct rc-src${S.rcSrc ? "" : " nosrc"}"><thead>${H}<th>Sumber</th></tr></thead><tbody>
       <tr><td>Stock batch sebelumnya (Rp)</td>${cells(d.awal)}<td class="n"><b>${fmt(d.tAwal)}</b></td><td class="hint">Menu <a href="#stokawal">Stock Awal</a> (Tim Audit)</td></tr>
       <tr><td>Purchase Cost</td>${cells(d.total)}<td class="n"><b>${fmt(d.direct)}</b></td><td class="hint">PO batch ini</td></tr>
       <tr><td>Purchase cost/box</td>${RC_COLS.map(c => `<td class="n">${fmt(per(d.total[c]))}</td>`).join("")}<td class="n">${fmt(per(d.direct))}</td><td></td></tr>
@@ -983,9 +987,9 @@ function poMoneyPanel(kind, from, to, batch) {
   const tot = num(M.total), p = v => tot ? " · " + (num(v) / tot * 100).toLocaleString("id-ID", { maximumFractionDigits: 1 }) + "%" : "";
   return `<section class="panel"><header><h2>By PO · Nilai PO ${kind === "bulk" ? "Bulk" : "Regular"}</h2><span class="hint">${fmt(M.po || 0)} PO approved${batch ? " untuk batch " + esc(bFull(batch)) : " dengan tanggal PO " + fmtDate(from) + (to ? " s/d " + fmtDate(to) : " dst.")}${S.branch ? " · " + esc(S.branch) : ""}</span></header>
     <div class="body"><div class="kpis" style="grid-template-columns:repeat(5,minmax(0,1fr))">
-      ${ck(kpiCard("", "Total nilai PO", rp(tot), fmt(M.items || 0) + " item", "buy"), "total")}${ck(kpiCard("good", "Paid", rp(M.paid), "sudah dibayar" + p(M.paid), "ok"), "paid")}
-      ${ck(kpiCard("warn", "Unpaid", rp(M.unpaid), "belum dibayar" + p(M.unpaid), "wait"), "unpaid")}${ck(kpiCard("bad", "Reject", rp(M.reject), "ditolak / batal / qty kurang" + p(M.reject), "late"), "reject")}
-      ${ck(kpiCard("", "Selisih invoice", rp(M.selisih), "nilai PO item lunas − dibayar", "coin"), "selisih")}</div></div></section>`;
+      ${ck(kpiCard("", "Total nilai PO", rp(tot), fmt(M.items || 0) + " item", "buy"), "total")}${ck(kpiCard("good", "Paid", rp(M.paid), "" + p(M.paid), "ok"), "paid")}
+      ${ck(kpiCard("warn", "Unpaid", rp(M.unpaid), "" + p(M.unpaid), "wait"), "unpaid")}${ck(kpiCard("bad", "Reject", rp(M.reject), "" + p(M.reject), "late"), "reject")}
+      ${ck(kpiCard("", "Selisih invoice", rp(M.selisih), "", "coin"), "selisih")}</div></div></section>`;
 }
 // kartu By GR: klik -> rincian per GR (dihitung di browser dari data Purchase)
 const grCk = (html, b) => html.replace('<div class="kpi ', `<div role="button" tabindex="0" title="Klik untuk rincian per GR" data-grb="${b}" class="kpi click `);
@@ -1877,6 +1881,7 @@ document.addEventListener("click", e => {
     if (sk.dataset.skdel !== undefined) { w.rows.splice(+sk.dataset.skdel, 1); w.dirty = true; return render(); }
   }
   if (e.target.closest("#rcFcReload")) { const k = locOf(S.branch) + "|" + S.stkBatch; delete S.rcFc[k]; return renderRecap(); }
+  if (e.target.closest("#rcSrcTg")) { S.rcSrc = !S.rcSrc; return renderRecap(); }
   const rc = e.target.closest("#rcSave,#rcCopy,#rcLock,#rcUnlock,#rcUnlockGo");
   if (rc) {
     if (rc.id === "rcSave") return saveRecap(rc);
@@ -2058,10 +2063,10 @@ async function init() {
   hookAccess(db); hookBatches(db);
   // user yang dibatasi branch hanya mengambil data branch-nya (aturan akses database juga hanya mengembalikan branch-nya)
   const scoped = col => seesAll() ? db.collection(col) : db.collection(col).where("branch", "==", S.me.branch);
-  const timer = setTimeout(() => setStatus("Data belum bisa dijangkau. Periksa koneksi.", true), 10000);
+  const timer = setTimeout(() => setStatus("Disconnected", true), 10000);
   const confirmed = { a: false, c: false, t: false };
-  const done = (k, snap) => { S.ready[k] = true; if (!snap.metadata.fromCache) confirmed[k] = true; if (confirmed.a && confirmed.c && confirmed.t) { clearTimeout(timer); setStatus("Tersimpan online · " + S.txns.length + " transaksi"); } scheduleRender(); };
-  const fail = e => { clearTimeout(timer); setStatus(e && e.code === "revoked" ? "Akses berubah. Muat ulang halaman." : "Gagal memuat data.", true); };
+  const done = (k, snap) => { S.ready[k] = true; if (!snap.metadata.fromCache) confirmed[k] = true; if (confirmed.a && confirmed.c && confirmed.t) { clearTimeout(timer); setStatus("Connected"); } scheduleRender(); };
+  const fail = e => { clearTimeout(timer); setStatus(e && e.code === "revoked" ? "Akses berubah. Muat ulang halaman." : "Disconnected", true); };
   db.collection("accounts").onSnapshot(s => { S.accounts = s.docs.map(d => ({ ...d.data(), code: d.id })).filter(a => a.name).sort((a, b) => String(a.code).localeCompare(String(b.code))); S.acc = Object.fromEntries(S.accounts.map(a => [a.code, a])); done("a", s); }, fail);
   db.collection("contacts").onSnapshot(s => { S.contacts = s.docs.map(d => ({ ...d.data(), id: d.id })).filter(c => c.name); done("c", s); }, fail);
   scoped("stock").onSnapshot(s => { S.stock = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); scheduleRender(); }, () => {});
