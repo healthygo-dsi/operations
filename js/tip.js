@@ -5,8 +5,8 @@
   const VIEWS = ["home", "dashboard", "b_dashboard"], PG = 25;
   let tip = null;
   const strip = root => {
-    root.querySelectorAll("svg title").forEach(t => { const p = t.parentNode; if (p && !p.dataset.tip) p.dataset.tip = t.textContent; t.remove(); });
-    root.querySelectorAll("[title]").forEach(el => { if (el.closest("button,a,input,select,textarea,label,.hd-mapctl")) return; el.dataset.tip = el.getAttribute("title"); el.removeAttribute("title"); });
+    root.querySelectorAll("svg title").forEach(t => { const p = t.parentNode; if (p && !p.dataset.ht) p.dataset.ht = t.textContent; t.remove(); });
+    root.querySelectorAll("[title]").forEach(el => { if (el.closest("button,a,input,select,textarea,label,.hd-mapctl")) return; el.dataset.ht = el.getAttribute("title"); el.removeAttribute("title"); });
   };
   // halaman tabel (bukan tabel yang sudah punya halaman sendiri)
   window.dashPager = (key, page, pages, total) => pages <= 1 ? "" : `<div class="dpg" data-dpg="${key}"><button type="button" class="btn" data-dpgo="-1"${page <= 0 ? " disabled" : ""}>‹ Sebelumnya</button>
@@ -42,15 +42,15 @@
   document.addEventListener("mouseover", e => {
     if (!VIEWS.includes(S.view) || !e.target.closest || !e.target.closest("#view")) return;
     const t = e.target; if (t.querySelector && (t.querySelector("title") || t.hasAttribute("title"))) strip(t.closest("svg") || t.parentNode || t);
-    const a = t.closest("[title]"); if (a && !a.closest("button,a,input,select,textarea,label,.hd-mapctl")) { a.dataset.tip = a.getAttribute("title"); a.removeAttribute("title"); }
+    const a = t.closest("[title]"); if (a && !a.closest("button,a,input,select,textarea,label,.hd-mapctl")) { a.dataset.ht = a.getAttribute("title"); a.removeAttribute("title"); }
   }, true);
   document.addEventListener("mousemove", e => {
-    const el = e.target.closest && e.target.closest("#view [data-tip]");
+    const el = e.target.closest && e.target.closest("#view [data-ht]");
     if (!el || el.closest(".hd-pin")) return hide();
     if (!tip || !tip.isConnected) { tip = document.getElementById("hdTipG"); if (!tip) { tip = document.createElement("div"); tip.id = "hdTipG"; tip.className = "hd-tip hd-tipg"; document.body.appendChild(tip); } }
     document.querySelectorAll(".hd-tipg").forEach(x => { if (x !== tip) x.remove(); });
     const mt = document.getElementById("hdTip"); if (mt) mt.hidden = true;
-    tip.textContent = el.dataset.tip; tip.hidden = false;
+    tip.textContent = el.dataset.ht; tip.hidden = false;
     const w = tip.offsetWidth, h = tip.offsetHeight;
     tip.style.left = Math.min(e.clientX + 14, window.innerWidth - w - 8) + "px";
     tip.style.top = (e.clientY + 16 + h > window.innerHeight ? e.clientY - h - 10 : e.clientY + 16) + "px";

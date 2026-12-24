@@ -111,7 +111,7 @@ function ppMap(brs, COL) {
 function ppBranchBars(brs, COL) {
   if (!brs.length) return '<div class="empty">Belum ada data.</div>';
   const max = Math.max(...brs.map(o => Math.max(o.pr, o.po, o.gr)), 1), w = v => (v / max * 100).toFixed(1) + "%";
-  return `<div class="pp-bb">${brs.map(o => `<div class="pp-bbr" data-tip="${esc(o.b)} · PR ${rp(o.pr)} · PO ${rp(o.po)} · GR ${rp(o.gr)}">
+  return `<div class="pp-bb">${brs.map(o => `<div class="pp-bbr" data-ht="${esc(o.b)} · PR ${rp(o.pr)} · PO ${rp(o.po)} · GR ${rp(o.gr)}">
     <span class="lb">${esc(o.b || "Tanpa branch")}<small${o.po > o.pr ? ' class="over"' : ""}>${o.pr ? Math.round(o.po / o.pr * 100) + "% PO/PR" : "tanpa PR"}</small></span>
     <span class="bars"><i style="width:${w(o.pr)};background:${COL.pr}"></i><i style="width:${w(o.po)};background:${COL.po}"></i><i style="width:${w(o.gr)};background:${COL.gr}"></i></span>
     <span class="v"><em style="color:${COL.pr}">${hdRp(o.pr)}</em><em style="color:${COL.po}">${hdRp(o.po)}</em><em style="color:${COL.gr}">${hdRp(o.gr)}</em></span></div>`).join("")}</div>`;
@@ -119,7 +119,7 @@ function ppBranchBars(brs, COL) {
 function ppDonut(parts, total) {
   if (!parts.length || !total) return '<div class="empty">Belum ada data.</div>';
   const r = 54, c = 2 * Math.PI * r; let off = 0;
-  const segs = parts.map(p => { const len = p.v / total * c, el = `<circle cx="80" cy="80" r="${r}" fill="none" stroke="${p.color}" stroke-width="22" stroke-dasharray="${len.toFixed(2)} ${(c - len).toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" transform="rotate(-90 80 80)" data-tip="${esc(p.label)}: ${rp(p.v)}"></circle>`; off += len; return el; }).join("");
+  const segs = parts.map(p => { const len = p.v / total * c, el = `<circle cx="80" cy="80" r="${r}" fill="none" stroke="${p.color}" stroke-width="22" stroke-dasharray="${len.toFixed(2)} ${(c - len).toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" transform="rotate(-90 80 80)" data-ht="${esc(p.label)}: ${rp(p.v)}"></circle>`; off += len; return el; }).join("");
   return `<div class="pp-donut"><svg viewBox="0 0 160 160" role="img" aria-label="Komposisi PO per kategori">${segs}
     <text x="80" y="76" text-anchor="middle" font-size="11" fill="${C.muted}">Total PO</text><text x="80" y="94" text-anchor="middle" font-size="15" font-weight="700" fill="currentColor">${hdRp(total)}</text></svg>
     <ul>${parts.map(p => `<li><i style="background:${p.color}"></i><span>${esc(p.label)}</span><b>${Math.round(p.v / total * 100)}%</b><small>${hdRp(p.v)}</small></li>`).join("")}</ul></div>`;
@@ -130,7 +130,7 @@ function ppTop(top, tPO, COL) {
   return `<div class="pp-top">${top.map((o, k) => `<div class="pp-tr">
     <span class="no">${k + 1}</span>
     <div class="mid"><div class="nm"><b>${esc(o.item)}</b><span>${tPO ? (o.pov / tPO * 100).toLocaleString("id-ID", { maximumFractionDigits: 1 }) + "% dari total PO" : ""}</span></div>
-      <div class="bar"><i style="width:${(o.pov / max * 100).toFixed(1)}%;background:${COL.po}"></i>${o.prv ? `<s style="left:${(o.prv / max * 100).toFixed(1)}%;background:${COL.pr}" data-tip="PR ${rp(o.prv)}"></s>` : ""}</div>
+      <div class="bar"><i style="width:${(o.pov / max * 100).toFixed(1)}%;background:${COL.po}"></i>${o.prv ? `<s style="left:${(o.prv / max * 100).toFixed(1)}%;background:${COL.pr}" data-ht="PR ${rp(o.prv)}"></s>` : ""}</div>
       <div class="qt"><span>Qty PO <b>${ppQ(o.poq)}${u(o)}</b></span><span>Qty PR <b>${ppQ(o.prq)}${u(o)}</b></span><span>Qty GR <b>${ppQ(o.grq)}${u(o)}</b></span></div></div>
     <div class="vals"><b>${rp(o.pov)}</b><small style="color:${COL.pr}">PR ${rp(o.prv)}</small><small${o.prv - o.pov < 0 ? ` style="color:#c0392b"` : ""}>Sisa ${rp(o.prv - o.pov)}</small></div></div>`).join("")}
     <div class="hd-legend" style="padding:8px 0 0"><span><i style="background:${COL.po}"></i>Nilai PO</span><span><i style="background:${COL.pr};width:3px"></i>Nilai PR</span></div></div>`;

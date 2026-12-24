@@ -39,16 +39,16 @@ function ring(n, total, label, color, unit = "PO") {
 function hbars(rows) {   // rows: [{label, a (regular), b (bulk)}]
   if (!rows.length) return '<div class="empty">Belum ada data.</div>';
   const max = Math.max(...rows.map(r => r.a + r.b), 1);
-  return `<div class="hd-hbars">${rows.map(r => `<div class="hd-hrow" data-tip="${esc(r.label)}: Regular ${rp(r.a)} · Bulk ${rp(r.b)}"><span class="lb">${esc(r.label)}</span>
+  return `<div class="hd-hbars">${rows.map(r => `<div class="hd-hrow" data-ht="${esc(r.label)}: Regular ${rp(r.a)} · Bulk ${rp(r.b)}"><span class="lb">${esc(r.label)}</span>
     <span class="bar"><i style="width:${(r.a / max * 100).toFixed(1)}%;background:${C.reg}"></i><i style="width:${(r.b / max * 100).toFixed(1)}%;background:${C.bulk}"></i></span><span class="v">${hdRp(r.a + r.b)}</span></div>`).join("")}</div>`;
 }
 function barLine(labels, bars, line, nameBar, nameLine) {
   const W = 340, H = 170, pl = 36, pb = 22, pt = 10, n = labels.length || 1, max = Math.max(...bars, ...line, 1);
   const bw = (W - pl - 6) / n, y = v => pt + (H - pt - pb) * (1 - v / max);
   const ticks = [0, .5, 1].map(f => `<line x1="${pl}" x2="${W - 4}" y1="${y(max * f)}" y2="${y(max * f)}" stroke="${C.grid}"/><text x="${pl - 4}" y="${y(max * f) + 3}" text-anchor="end" font-size="9" fill="${C.muted}">${hdRp(max * f)}</text>`).join("");
-  const bs = bars.map((v, i) => `<rect x="${(pl + i * bw + bw * .18).toFixed(1)}" y="${y(v).toFixed(1)}" width="${(bw * .64).toFixed(1)}" height="${(H - pb - y(v)).toFixed(1)}" fill="${C.reg}" rx="2" data-tip="${esc(labels[i])}: ${nameBar} ${rp(v)}"></rect>`).join("");
+  const bs = bars.map((v, i) => `<rect x="${(pl + i * bw + bw * .18).toFixed(1)}" y="${y(v).toFixed(1)}" width="${(bw * .64).toFixed(1)}" height="${(H - pb - y(v)).toFixed(1)}" fill="${C.reg}" rx="2" data-ht="${esc(labels[i])}: ${nameBar} ${rp(v)}"></rect>`).join("");
   const pts = line.map((v, i) => `${(pl + i * bw + bw / 2).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
-  const dots = line.map((v, i) => `<circle cx="${(pl + i * bw + bw / 2).toFixed(1)}" cy="${y(v).toFixed(1)}" r="3" fill="${C.pay}" data-tip="${esc(labels[i])}: ${nameLine} ${rp(v)}"></circle>`).join("");
+  const dots = line.map((v, i) => `<circle cx="${(pl + i * bw + bw / 2).toFixed(1)}" cy="${y(v).toFixed(1)}" r="3" fill="${C.pay}" data-ht="${esc(labels[i])}: ${nameLine} ${rp(v)}"></circle>`).join("");
   const xl = labels.map((l, i) => `<text x="${(pl + i * bw + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="9" fill="${C.muted}">${esc(l)}</text>`).join("");
   return `<svg viewBox="0 0 ${W} ${H}" class="hd-chart" role="img" aria-label="${nameBar} dan ${nameLine} per batch">${ticks}${bs}<polyline points="${pts}" fill="none" stroke="${C.pay}" stroke-width="2"/>${dots}${xl}</svg>
     <div class="hd-legend"><span><i style="background:${C.reg}"></i>${nameBar}</span><span><i style="background:${C.pay}"></i>${nameLine}</span></div>`;
@@ -58,7 +58,7 @@ function area2(labels, a, b, nameA, nameB) {
   const x = i => pl + (n <= 1 ? (W - pl) / 2 : i * (W - pl - 8) / (n - 1)), y = v => pt + (H - pt - pb) * (1 - v / max);
   const poly = (arr, col) => { const top = arr.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
     return `<polygon points="${x(0).toFixed(1)},${H - pb} ${top} ${x(n - 1).toFixed(1)},${H - pb}" fill="${col}" opacity=".22"/><polyline points="${top}" fill="none" stroke="${col}" stroke-width="2"/>` +
-      arr.map((v, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="2.5" fill="${col}" data-tip="${esc(labels[i])}: ${col === C.reg ? nameA : nameB} ${rp(v)}"></circle>`).join(""); };
+      arr.map((v, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="2.5" fill="${col}" data-ht="${esc(labels[i])}: ${col === C.reg ? nameA : nameB} ${rp(v)}"></circle>`).join(""); };
   const ticks = [0, .5, 1].map(f => `<line x1="${pl}" x2="${W - 4}" y1="${y(max * f)}" y2="${y(max * f)}" stroke="${C.grid}"/><text x="${pl - 4}" y="${y(max * f) + 3}" text-anchor="end" font-size="9" fill="${C.muted}">${hdRp(max * f)}</text>`).join("");
   const xl = labels.map((l, i) => `<text x="${x(i).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="9" fill="${C.muted}">${esc(l)}</text>`).join("");
   return `<svg viewBox="0 0 ${W} ${H}" class="hd-chart" role="img" aria-label="${nameA} dan ${nameB} per batch">${ticks}${n ? poly(a, C.reg) + poly(b, C.bulk) : ""}${xl}</svg>
@@ -71,7 +71,7 @@ function lines3(labels, series) {
   const x = i => pl + (n <= 1 ? (W - pl) / 2 : i * (W - pl - 8) / (n - 1)), y = v => pt + (H - pt - pb) * (1 - v / max);
   const ticks = [0, .5, 1].map(f => `<line x1="${pl}" x2="${W - 4}" y1="${y(max * f)}" y2="${y(max * f)}" stroke="${C.grid}"/><text x="${pl - 4}" y="${y(max * f) + 3}" text-anchor="end" font-size="9" fill="${C.muted}">${hdRp(max * f)}</text>`).join("");
   const ls = series.map(([nm, col, vals, dash]) => `<polyline points="${vals.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ")}" fill="none" stroke="${col}" stroke-width="2"${dash ? ' stroke-dasharray="5 4"' : ""}/>`
-    + vals.map((v, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="2.8" fill="${col}" data-tip="${esc(labels[i])}: ${esc(nm)} ${rp(Math.round(v))}"></circle>`).join("")).join("");
+    + vals.map((v, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="2.8" fill="${col}" data-ht="${esc(labels[i])}: ${esc(nm)} ${rp(Math.round(v))}"></circle>`).join("")).join("");
   const xl = labels.map((l, i) => `<text x="${x(i).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="9" fill="${C.muted}">${esc(l)}</text>`).join("");
   return `<svg viewBox="0 0 ${W} ${H}" class="hd-chart" role="img" aria-label="${series.map(s => s[0]).join(", ")}">${ticks}${ls}${xl}</svg>
     <div class="hd-legend">${series.map(([nm, col]) => `<span><i style="background:${col}"></i>${esc(nm)}</span>`).join("")}</div>`;
@@ -79,7 +79,7 @@ function lines3(labels, series) {
 function colBars(labels, vals, name, col) {
   const W = 340, H = 170, pl = 40, pb = 22, pt = 14, n = labels.length || 1, max = Math.max(...vals, 1), bw = (W - pl - 6) / n, y = v => pt + (H - pt - pb) * (1 - v / max);
   const ticks = [0, .5, 1].map(f => `<line x1="${pl}" x2="${W - 4}" y1="${y(max * f)}" y2="${y(max * f)}" stroke="${C.grid}"/><text x="${pl - 4}" y="${y(max * f) + 3}" text-anchor="end" font-size="9" fill="${C.muted}">${hdRp(max * f)}</text>`).join("");
-  const bs = vals.map((v, i) => `<rect x="${(pl + i * bw + bw * .18).toFixed(1)}" y="${y(v).toFixed(1)}" width="${(bw * .64).toFixed(1)}" height="${(H - pb - y(v)).toFixed(1)}" fill="${col}" rx="2" data-tip="${esc(labels[i])}: ${fmt(v)} box"></rect>`
+  const bs = vals.map((v, i) => `<rect x="${(pl + i * bw + bw * .18).toFixed(1)}" y="${y(v).toFixed(1)}" width="${(bw * .64).toFixed(1)}" height="${(H - pb - y(v)).toFixed(1)}" fill="${col}" rx="2" data-ht="${esc(labels[i])}: ${fmt(v)} box"></rect>`
     + (v ? `<text x="${(pl + i * bw + bw / 2).toFixed(1)}" y="${(y(v) - 3).toFixed(1)}" text-anchor="middle" font-size="8.5" fill="${C.muted}">${hdRp(v)}</text>` : "")).join("");
   const xl = labels.map((l, i) => `<text x="${(pl + i * bw + bw / 2).toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="9" fill="${C.muted}">${esc(l)}</text>`).join("");
   return `<svg viewBox="0 0 ${W} ${H}" class="hd-chart" role="img" aria-label="${esc(name)}">${ticks}${bs}${xl}</svg><div class="hd-legend"><span><i style="background:${col}"></i>${esc(name)}</span></div>`;
@@ -274,7 +274,7 @@ function homeTrend(P) {
 function hbarsTarget(rows) {   // rows: [{label, v, t, st}] food cost/box vs target
   if (!rows.length) return '<div class="empty">Belum ada data.</div>';
   const max = Math.max(...rows.map(r => Math.max(r.v || 0, r.t || 0)), 1);
-  return `<div class="hd-hbars">${rows.map(r => `<div class="hd-hrow" data-tip="${esc(r.label)}: Food cost/box ${rpBox(r.v)} · Target ${r.t ? rp(Math.round(r.t)) : "belum diisi"}"><span class="lb">${esc(r.label)}</span>
+  return `<div class="hd-hbars">${rows.map(r => `<div class="hd-hrow" data-ht="${esc(r.label)}: Food cost/box ${rpBox(r.v)} · Target ${r.t ? rp(Math.round(r.t)) : "belum diisi"}"><span class="lb">${esc(r.label)}</span>
     <span class="bar" style="position:relative"><i style="width:${((r.v || 0) / max * 100).toFixed(1)}%;background:${ST_COL[r.st] === ST_COL[""] ? "#8fb39a" : ST_COL[r.st]}"></i>${r.t ? `<b class="hc-tick" style="left:${(r.t / max * 100).toFixed(1)}%"></b>` : ""}</span><span class="v">${r.v == null ? "—" : hdRp(r.v)}</span></div>`).join("")}</div>
     <div class="hd-legend"><span><i style="background:${ST_COL.over}"></i>Over Budget</span><span><i style="background:${ST_COL.ok}"></i>On Budget</span><span><i style="background:#17261e;width:3px"></i>Target</span></div>`;
 }
