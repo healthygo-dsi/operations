@@ -68,17 +68,18 @@ function vHomePrpo() {
       ${ppTile("Total nilai GR", rp(tGR), pct(tGR, tPO) + "% dari PO", COL.gr)}
       <section class="panel pp-gauges">${gauge(pct(tPO, tPR), "PO / PR", hdRp(tPO) + " / " + hdRp(tPR), tPO > tPR ? red : COL.po)}${gauge(pct(tGR, tPO), "GR / PO", hdRp(tGR) + " / " + hdRp(tPO), COL.gr)}</section>
     </div>
-    <div class="pp-row">
-      <section class="panel hd-card"><header><h2>PR vs PO vs GR per branch</h2></header>
-        <div class="hd-legend" style="padding:10px 16px 0"><span><i style="background:${COL.pr}"></i>PR</span><span><i style="background:${COL.po}"></i>PO</span><span><i style="background:${COL.gr}"></i>GR</span></div>
-        ${ppBranchBars(brs, COL)}</section>
+    <div class="pp-row3">
       <section class="panel hd-card"><header><h2>Komposisi PO per kategori</h2></header>${ppDonut(catParts, tPO)}</section>
-    </div>
-    <div class="pp-row">
-      <section class="panel hd-card"><header><h2>Top 10 item pengeluaran tertinggi</h2></header>${ppTop(top, tPO, COL)}</section>
+      <section class="panel hd-card"><header><h2>Peta per branch</h2></header>${ppMap(brs, COL)}</section>
       <section class="panel hd-card"><header><h2>Status SKU</h2></header>
         <div class="hd-rings" style="grid-template-columns:repeat(2,1fr)">${ring(nSesuai, nSku, "Harga sama", COL.po, "SKU")}${ring(nDiff, nSku, "Beda harga", C.bulk, "SKU")}${ring(nTanpaPr, nSku, "Tanpa PR", red, "SKU")}${ring(nBelumPo, nSku, "Belum PO", COL.pr, "SKU")}</div>
         <div class="pp-sku"><span>Jumlah SKU</span><b>${nSku.toLocaleString("id-ID")}</b></div></section>
+    </div>
+    <div class="pp-row2">
+      <section class="panel hd-card"><header><h2>PR vs PO vs GR per branch</h2></header>
+        <div class="hd-legend" style="padding:10px 16px 0"><span><i style="background:${COL.pr}"></i>PR</span><span><i style="background:${COL.po}"></i>PO</span><span><i style="background:${COL.gr}"></i>GR</span></div>
+        ${ppBranchBars(brs, COL)}</section>
+      <section class="panel hd-card"><header><h2>Top 10 item pengeluaran tertinggi</h2></header>${ppTop(top, tPO, COL)}</section>
     </div>
   <section class="panel"><header><h2>Rincian per item</h2><span class="hint keep">${det.length.toLocaleString("id-ID")} baris${det.length > MAXR ? " · tampil " + MAXR : ""}</span>
       <span style="flex:1"></span><input type="search" id="hpQ" placeholder="Cari item / kategori / branch" value="${esc(S.hpQ || "")}" style="max-width:260px"><button class="btn" id="hpCopy">Copy table</button></header>
@@ -97,6 +98,13 @@ function vHomePrpo() {
 }
 function ppTile(label, val, sub, color, warn) {
   return `<section class="panel pp-tile${warn ? " warn" : ""}" style="--pp:${color}"><span>${label}</span><b>${val}</b><small>${sub || "&nbsp;"}</small></section>`;
+}
+function ppMap(brs, COL) {
+  const by = new Map(brs.map(o => [o.b, o])), max = Math.max(...brs.map(o => o.po), 1);
+  const pins = mapPinsHtml(Object.keys(BRANCH_LOC).filter(k => !homeBranch() || k === homeBranch()).map(k => { const o = by.get(k) || { pr: 0, po: 0, gr: 0 };
+    return { k, r: o.po ? 7 + 13 * Math.sqrt(o.po / max) : 5, color: !o.po && !o.pr ? "#b9c6bd" : o.po > o.pr ? "#c0392b" : COL.po, sub: o.po ? hdRp(o.po) : "",
+      tip: `${k} · PR ${rp(o.pr)} · PO ${rp(o.po)} (${o.pr ? Math.round(o.po / o.pr * 100) + "% dari PR" : "tanpa PR"})\nGR ${rp(o.gr)} · Sisa budget ${rp(o.pr - o.po)}` }; }));
+  return mapFrame(pins, [[COL.po, "PO ≤ PR"], ["#c0392b", "PO > PR"], ["#b9c6bd", "Belum ada data"]], "Peta PR vs PO per branch");
 }
 function ppBranchBars(brs, COL) {
   if (!brs.length) return '<div class="empty">Belum ada data.</div>';
