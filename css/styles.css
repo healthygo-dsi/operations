@@ -453,3 +453,4 @@ p.hint:not(.keep), .body.hint:not(.keep){display:none}
 .pp-row3 .pp-donut{flex-direction:column}.pp-row3 .pp-donut svg{width:160px}.pp-row3 .pp-donut ul{width:100%}
 @media (max-width:1200px){.pp-row3{grid-template-columns:1fr 1fr}.pp-row3>section:nth-child(2){grid-column:1/-1;order:-1}.pp-row2{grid-template-columns:1fr}}
 @media (max-width:760px){.pp-row3{grid-template-columns:1fr}}
+.hd-tipg{position:fixed;white-space:pre-line;max-width:320px;z-index:200}

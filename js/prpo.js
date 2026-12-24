@@ -100,10 +100,11 @@ function ppTile(label, val, sub, color, warn) {
   return `<section class="panel pp-tile${warn ? " warn" : ""}" style="--pp:${color}"><span>${label}</span><b>${val}</b><small>${sub || "&nbsp;"}</small></section>`;
 }
 function ppMap(brs, COL) {
-  const by = new Map(brs.map(o => [o.b, o])), max = Math.max(...brs.map(o => o.po), 1);
+  const by = new Map(brs.map(o => [o.b, o]));
   const pins = mapPinsHtml(Object.keys(BRANCH_LOC).filter(k => !homeBranch() || k === homeBranch()).map(k => { const o = by.get(k) || { pr: 0, po: 0, gr: 0 };
-    return { k, r: o.po ? 7 + 13 * Math.sqrt(o.po / max) : 5, color: !o.po && !o.pr ? "#b9c6bd" : o.po > o.pr ? "#c0392b" : COL.po, sub: o.po ? hdRp(o.po) : "",
-      tip: `${k} · PR ${rp(o.pr)} · PO ${rp(o.po)} (${o.pr ? Math.round(o.po / o.pr * 100) + "% dari PR" : "tanpa PR"})\nGR ${rp(o.gr)} · Sisa budget ${rp(o.pr - o.po)}` }; }));
+    const g = o.po ? Math.min(o.gr / o.po, 1.2) : 0;
+    return { k, r: o.po ? 6 + 14 * Math.sqrt(g) : 5, color: !o.po && !o.pr ? "#b9c6bd" : o.po > o.pr ? "#c0392b" : COL.po, sub: o.po ? Math.round(o.gr / o.po * 100) + "% GR" : "",
+      tip: `${k} · PR ${rp(o.pr)} · PO ${rp(o.po)} (${o.pr ? Math.round(o.po / o.pr * 100) + "% dari PR" : "tanpa PR"})\nGR ${rp(o.gr)} (${o.po ? Math.round(o.gr / o.po * 100) : 0}% dari PO) · Sisa budget ${rp(o.pr - o.po)}` }; }));
   return mapFrame(pins, [[COL.po, "PO ≤ PR"], ["#c0392b", "PO > PR"], ["#b9c6bd", "Belum ada data"]], "Peta PR vs PO per branch");
 }
 function ppBranchBars(brs, COL) {

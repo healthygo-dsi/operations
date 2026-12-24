@@ -236,7 +236,7 @@ function mapPt(svg, e) { const r = svg.getBoundingClientRect(), v = mapView(), s
 // titik branch: list [{k, r, color, tip, sub, subRed}]
 function mapPinsHtml(list) {
   return list.map(({ k, r, color, tip, sub, subRed }) => { const [lo, la, dx, dy, end] = BRANCH_LOC[k], x = mx(lo).toFixed(1), y = my(la).toFixed(1);
-    return `<g class="hd-pin" data-hbranch="${esc(k)}" tabindex="0" aria-label="${esc(tip)}"><circle cx="${x}" cy="${y}" r="${r.toFixed(1)}" data-r="${r.toFixed(1)}" fill="${color}" fill-opacity=".9" stroke="#fff" stroke-width="2"/><title>${esc(tip)}</title></g>`
+    return `<g class="hd-pin" data-hbranch="${esc(k)}" tabindex="0" aria-label="${esc(tip)}" data-ptip="${esc(tip)}"><circle cx="${x}" cy="${y}" r="${r.toFixed(1)}" data-r="${r.toFixed(1)}" fill="${color}" fill-opacity=".9" stroke="#fff" stroke-width="2"/></g>`
       + `<text class="hd-lbl" data-x="${x}" data-y="${y}" data-dx="${dx || 10}" data-dy="${dy || 5}" font-weight="600" fill="#29402f" paint-order="stroke" stroke="#e7f0f4" pointer-events="none" ${end ? 'text-anchor="end"' : ""}>${esc(k)}</text>`
       + (sub ? `<text class="hd-sub" data-x="${x}" data-y="${y}" data-dx="${dx || 10}" data-dy="${dy || 5}" fill="${subRed ? "#b3261e" : "#4a5c50"}" paint-order="stroke" stroke="#e7f0f4" pointer-events="none" ${end ? 'text-anchor="end"' : ""}>${esc(sub)}</text>` : ""); }).join("");
 }
@@ -254,9 +254,9 @@ function mapFrame(pins, legend, aria) {
 const FS_IN = '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>';
 const FS_OUT = '<svg viewBox="0 0 24 24" width="20" height="20"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>';
 function homeMap(C0, branchSel) {
-  const shown = Object.keys(BRANCH_LOC).filter(k => !branchSel || k === branchSel), maxBox = Math.max(...shown.map(k => (C0.by(k) || {}).box || 0), 1);
+  const shown = Object.keys(BRANCH_LOC).filter(k => !branchSel || k === branchSel), maxFc = Math.max(...shown.map(k => (C0.by(k) || {}).fcBox || 0), 1);
   const pins = mapPinsHtml(shown.map(k => { const d = C0.by(k), st = d ? d.status : "";
-    return { k, r: d && d.box ? 7 + 11 * Math.sqrt(d.box / maxBox) : 6, color: ST_COL[st],
+    return { k, r: d && d.fcBox > 0 ? 6 + 13 * Math.sqrt(d.fcBox / maxFc) : 6, color: ST_COL[st],
       tip: d ? `${k} · ${ST_LBL[st]}\nTotal box ${fmt(d.box)} · Food cost/box ${rpBox(d.fcBox)} · Target ${d.target ? rp(Math.round(d.target)) : "belum diisi"}\n%Food cost ${pctS(d.pFc)} · Actual cost/box ${rpBox(d.actBox)} · %Cost ${pctS(d.pCost)} · Waste/box ${rpBox(d.wsBox)}` : k + " · belum ada data",
       sub: d && d.fcBox != null ? rp(Math.round(d.fcBox)) + "/box" : "", subRed: st === "over" }; }));
   return mapFrame(pins, [[ST_COL.over, "Over Budget"], [ST_COL.ok, "On Budget"], [ST_COL[""], "Belum lengkap"]], "Peta status budget per branch");
@@ -424,7 +424,7 @@ document.addEventListener("mousemove", e => {
   const g = e.target.closest && e.target.closest(".hd-pin");
   if (!g) { tip.hidden = true; return; }
   const wrap = tip.parentElement.getBoundingClientRect();
-  tip.textContent = g.querySelector("title").textContent; tip.hidden = false;
+  tip.textContent = g.dataset.ptip || ""; tip.hidden = false;
   tip.style.left = Math.min(e.clientX - wrap.left + 12, wrap.width - 300) + "px"; tip.style.top = (e.clientY - wrap.top + 12) + "px";
 });
 // zoom roda mouse & geser
