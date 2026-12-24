@@ -1,10 +1,11 @@
 /* Dashboard: (1) tooltip gelap pengganti kotak putih bawaan browser (atribut title / <title> SVG), hilang saat kursor pergi;
  * (2) tabel: judul kolom tetap terlihat saat digulir, dan tabel panjang dibagi per halaman. */
 (function () {
+  if (window.__hgTipInit) return; window.__hgTipInit = true;   // cegah pemasangan ganda (tooltip dobel)
   const VIEWS = ["home", "dashboard", "b_dashboard"], PG = 25;
   let tip = null;
   const strip = root => {
-    root.querySelectorAll("svg title").forEach(t => { const p = t.parentNode; if (p && !p.dataset.tip) { p.dataset.tip = t.textContent; if (!p.getAttribute("aria-label")) p.setAttribute("aria-label", t.textContent); } t.remove(); });
+    root.querySelectorAll("svg title").forEach(t => { const p = t.parentNode; if (p && !p.dataset.tip) p.dataset.tip = t.textContent; t.remove(); });
     root.querySelectorAll("[title]").forEach(el => { if (el.closest("button,a,input,select,textarea,label,.hd-mapctl")) return; el.dataset.tip = el.getAttribute("title"); el.removeAttribute("title"); });
   };
   // halaman tabel (bukan tabel yang sudah punya halaman sendiri)
@@ -36,7 +37,7 @@
     const sec = b.closest("section"); render();
     if (sec && sec.id) { const n = document.getElementById(sec.id); if (n) n.scrollIntoView({ block: "nearest" }); }
   });
-  function hide() { if (tip) tip.hidden = true; }
+  function hide() { document.querySelectorAll(".hd-tipg").forEach(x => { x.hidden = true; }); }
   // jaga-jaga: elemen yang baru muncul tanpa render penuh dibersihkan saat pertama kali disentuh kursor
   document.addEventListener("mouseover", e => {
     if (!VIEWS.includes(S.view) || !e.target.closest || !e.target.closest("#view")) return;
@@ -46,7 +47,8 @@
   document.addEventListener("mousemove", e => {
     const el = e.target.closest && e.target.closest("#view [data-tip]");
     if (!el || el.closest(".hd-pin")) return hide();
-    if (!tip) { document.querySelectorAll(".hd-tipg").forEach(x => x.remove()); tip = document.createElement("div"); tip.className = "hd-tip hd-tipg"; tip.setAttribute("role", "tooltip"); document.body.appendChild(tip); }
+    if (!tip || !tip.isConnected) { tip = document.getElementById("hdTipG"); if (!tip) { tip = document.createElement("div"); tip.id = "hdTipG"; tip.className = "hd-tip hd-tipg"; document.body.appendChild(tip); } }
+    document.querySelectorAll(".hd-tipg").forEach(x => { if (x !== tip) x.remove(); });
     const mt = document.getElementById("hdTip"); if (mt) mt.hidden = true;
     tip.textContent = el.dataset.tip; tip.hidden = false;
     const w = tip.offsetWidth, h = tip.offsetHeight;
