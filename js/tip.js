@@ -46,7 +46,8 @@
   document.addEventListener("mousemove", e => {
     const el = e.target.closest && e.target.closest("#view [data-tip]");
     if (!el || el.closest(".hd-pin")) return hide();
-    if (!tip) { tip = document.createElement("div"); tip.className = "hd-tip hd-tipg"; tip.setAttribute("role", "tooltip"); document.body.appendChild(tip); }
+    if (!tip) { document.querySelectorAll(".hd-tipg").forEach(x => x.remove()); tip = document.createElement("div"); tip.className = "hd-tip hd-tipg"; tip.setAttribute("role", "tooltip"); document.body.appendChild(tip); }
+    const mt = document.getElementById("hdTip"); if (mt) mt.hidden = true;
     tip.textContent = el.dataset.tip; tip.hidden = false;
     const w = tip.offsetWidth, h = tip.offsetHeight;
     tip.style.left = Math.min(e.clientX + 14, window.innerWidth - w - 8) + "px";

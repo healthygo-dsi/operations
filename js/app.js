@@ -329,8 +329,8 @@ function chart6(m) {
   for (let i = 0; i <= 4; i++) { const v = nice * i / 4; const yy = yv(v); g += `<line x1="${L}" x2="${W - 4}" y1="${yy}" y2="${yy}" stroke="var(--line)"/><text x="${L - 8}" y="${yy + 4}" text-anchor="end" font-size="11" fill="var(--muted)">${v === 0 ? "0" : v >= 1e6 ? (v / 1e6).toLocaleString("id-ID") + " jt" : (v / 1e3).toLocaleString("id-ID") + " rb"}</text>`; }
   data.forEach((d, i) => {
     const cx = L + cw * i + cw / 2;
-    g += `<rect x="${cx - bw - 2}" y="${yv(d.rev)}" width="${bw}" height="${Math.max(0, H - B - yv(d.rev))}" rx="3" fill="var(--leaf)"><title>Pendapatan ${monthLabel(d.m)}: ${rp(d.rev)}</title></rect>`;
-    g += `<rect x="${cx + 2}" y="${yv(d.cost)}" width="${bw}" height="${Math.max(0, H - B - yv(d.cost))}" rx="3" fill="var(--tomato)" opacity=".85"><title>HPP + beban ${monthLabel(d.m)}: ${rp(d.cost)}</title></rect>`;
+    g += `<rect x="${cx - bw - 2}" y="${yv(d.rev)}" width="${bw}" height="${Math.max(0, H - B - yv(d.rev))}" rx="3" fill="var(--leaf)" data-tip="Pendapatan ${monthLabel(d.m)}: ${rp(d.rev)}"></rect>`;
+    g += `<rect x="${cx + 2}" y="${yv(d.cost)}" width="${bw}" height="${Math.max(0, H - B - yv(d.cost))}" rx="3" fill="var(--tomato)" opacity=".85" data-tip="HPP + beban ${monthLabel(d.m)}: ${rp(d.cost)}"></rect>`;
     g += `<text x="${cx}" y="${H - 8}" text-anchor="middle" font-size="11" fill="${d.m === m ? "var(--ink)" : "var(--muted)"}" font-weight="${d.m === m ? 700 : 400}">${monthLabel(d.m)}</text>`;
   });
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Grafik pendapatan dan biaya enam bulan terakhir">${g}</svg>`;

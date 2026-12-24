@@ -459,3 +459,13 @@ body[data-view="home"] #view .tw,body[data-view="dashboard"] #view .tw,body[data
 body[data-view="home"] #view .tw thead th,body[data-view="dashboard"] #view .tw thead th,body[data-view="b_dashboard"] #view .tw thead th{position:sticky;top:0;z-index:2;background:var(--surface);box-shadow:inset 0 -1px 0 var(--line)}
 .dpg{display:flex;align-items:center;justify-content:flex-end;gap:12px;padding:10px 16px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
 .dpg .btn[disabled]{opacity:.45;cursor:default}
+/* PR vs PO: panel satu baris sama tinggi */
+.pp-row3,.pp-row2{align-items:stretch}
+.pp-row3>.panel,.pp-row2>.panel{display:flex;flex-direction:column}
+.pp-row3>.panel>header,.pp-row2>.panel>header{flex:none}
+.pp-row3 .pp-donut{flex:1;justify-content:center}
+.pp-row3 .hd-mapwrap{flex:1;display:flex;flex-direction:column;padding-top:12px}
+.pp-row3 .hd-mapwrap .hd-map{flex:1;min-height:230px;height:100%}
+.pp-row3 .hd-rings{flex:1;align-content:center}
+.pp-row3 .pp-sku{margin-top:auto}
+.pp-row2 .pp-bb{flex:1;justify-content:flex-start}
