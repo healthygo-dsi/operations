@@ -405,8 +405,8 @@ function vHomePo() {
   </div>`;
 }
 
-const homeTabs = () => `<div class="hd-tabs" role="tablist"><button type="button" role="tab" class="${(S.hTab || "cost") === "cost" ? "on" : ""}" aria-selected="${(S.hTab || "cost") === "cost"}" data-htab="cost">Cost Recap</button><button type="button" role="tab" class="${S.hTab === "po" ? "on" : ""}" aria-selected="${S.hTab === "po"}" data-htab="po">Dashboard</button></div>${document.body.classList.contains("tv") ? '<button class="btn sm" id="hTvOff" title="Keluar Mode TV">✕ Keluar Mode TV</button>' : ""}`;
-vHome = function () { return S.hTab === "po" ? vHomePo() : vHomeCost(); };
+const homeTabs = () => `<div class="hd-tabs" role="tablist"><button type="button" role="tab" class="${(S.hTab || "cost") === "cost" ? "on" : ""}" aria-selected="${(S.hTab || "cost") === "cost"}" data-htab="cost">Cost Recap</button><button type="button" role="tab" class="${S.hTab === "po" ? "on" : ""}" aria-selected="${S.hTab === "po"}" data-htab="po">Dashboard</button><button type="button" role="tab" class="${S.hTab === "prpo" ? "on" : ""}" aria-selected="${S.hTab === "prpo"}" data-htab="prpo">PR vs PO</button></div>${document.body.classList.contains("tv") ? '<button class="btn sm" id="hTvOff" title="Keluar Mode TV">✕ Keluar Mode TV</button>' : ""}`;
+vHome = function () { return S.hTab === "po" ? vHomePo() : S.hTab === "prpo" ? vHomePrpo() : vHomeCost(); };
 
 BATCH_HOOKS.hBatch = y => { const l = BATCHES.filter(k => bYearOf(k) === +y && (batchPeriod(k) || {}).start <= todayStr()); S.hBatch = l.slice(-1)[0] || S.hBatch; };
 // render ulang dilewati selama peta layar penuh (agar layar penuh tidak tertutup); diulang saat keluar
