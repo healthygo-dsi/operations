@@ -33,7 +33,7 @@ function vHomePrpo() {
   const tPR = sum(rows, r => r.prv), tPO = sum(rows, r => r.pov), tGR = sum(rows, r => r.grv), sisa = tPR - tPO;
   // per item (gabungan branch)
   const it = new Map();
-  rows.forEach(r => { const k = r.item.trim().toLowerCase(); const o = it.get(k) || { item: r.item, prq: 0, poq: 0, prv: 0, pov: 0, diff: false }; o.prq += r.prq; o.poq += r.poq; o.prv += r.prv; o.pov += r.pov; if (r.dp !== null && Math.abs(r.dp) >= 1) o.diff = true; it.set(k, o); });
+  rows.forEach(r => { const k = r.item.trim().toLowerCase(); const o = it.get(k) || { item: r.item, uom: r.uom, prq: 0, poq: 0, grq: 0, prv: 0, pov: 0, grv: 0, diff: false }; o.grq += r.grq; o.grv += r.grv; o.prq += r.prq; o.poq += r.poq; o.prv += r.prv; o.pov += r.pov; if (r.dp !== null && Math.abs(r.dp) >= 1) o.diff = true; it.set(k, o); });
   const items = [...it.values()];
   const nSku = items.length, nBelumPo = items.filter(o => o.prq > 0 && o.poq <= 0).length, nTanpaPr = items.filter(o => o.poq > 0 && o.prq <= 0).length, nDiff = items.filter(o => o.diff).length;
   const top = items.filter(o => o.pov > 0).sort((a, b) => b.pov - a.pov).slice(0, 10);
@@ -49,30 +49,37 @@ function vHomePrpo() {
   const opt = (v, l, c) => `<option value="${esc(v)}" ${v === c ? "selected" : ""}>${esc(l)}</option>`;
   const grp = S.hpGrp === undefined ? "Bahan Baku" : S.hpGrp;
   const today = new Date().toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" }), cur = currentBatch();
+  const COL = { pr: C.pay, po: hgLeaf(), gr: C.bulk };
+  const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+  // komposisi PO per kategori
+  const cm = new Map(); rows.forEach(r => { const k = r.cat || "Tanpa kategori"; cm.set(k, (cm.get(k) || 0) + r.pov); });
+  const PAL = [hgLeaf(), C.pay, C.bulk, "#8e5bb5", "#c8553d", "#3aa6a0", "#b7950b", "#8a9a90"];
+  const cats = [...cm.entries()].filter(e => e[1] > 0).sort((a, b) => b[1] - a[1]);
+  const catParts = (cats.length > 7 ? cats.slice(0, 6).concat([["Lainnya", cats.slice(6).reduce((x, e) => x + e[1], 0)]]) : cats).map((e, k) => ({ label: e[0], v: e[1], color: PAL[k % PAL.length] }));
+  // status SKU (per item gabungan branch)
+  const nSesuai = items.filter(o => o.prq > 0 && o.poq > 0 && !o.diff).length;
   const body = !loaded
     ? `<section class="panel"><div class="empty">${st.err ? "Data PR vs PO gagal dimuat: " + esc(st.err) : "Memuat data PR vs PO…"}</div></section>`
     : !rows.length ? `<section class="panel"><div class="empty">Belum ada PR / PO untuk batch ini.</div></section>`
-    : `<div class="hd-grid">
-    <div class="hd-col">
-      <section class="panel hd-card"><header><h2>Indikator utama · PR vs PO</h2><span class="hint">${esc(bFull(batch))}</span></header>
-        ${ppKi("Total nilai PR", rp(tPR))}${ppKi("Total nilai PO", rp(tPO), tPR ? Math.round(tPO / tPR * 100) + "% dari PR" : "")}
-        ${ppKi("Sisa budget", rp(sisa), tPR ? Math.round(sisa / tPR * 100) + "% dari PR" : "", sisa < 0 ? red : "")}${ppKi("Total nilai GR", rp(tGR), tPO ? Math.round(tGR / tPO * 100) + "% dari PO" : "")}</section>
-      <section class="panel hd-card"><header><h2>SKU</h2></header>
-        ${ppKi("Jumlah SKU", nSku.toLocaleString("id-ID"))}${ppKi("SKU belum PO", nBelumPo.toLocaleString("id-ID"), nSku ? Math.round(nBelumPo / nSku * 100) + "% dari SKU" : "")}
-        ${ppKi("SKU tanpa PR", nTanpaPr.toLocaleString("id-ID"), nSku ? Math.round(nTanpaPr / nSku * 100) + "% dari SKU" : "")}${ppKi("SKU beda harga", nDiff.toLocaleString("id-ID"), nSku ? Math.round(nDiff / nSku * 100) + "% dari SKU" : "")}</section>
+    : `<div class="pp-kpis">
+      ${ppTile("Total nilai PR", rp(tPR), "", COL.pr)}
+      ${ppTile("Total nilai PO", rp(tPO), pct(tPO, tPR) + "% dari PR", COL.po)}
+      ${ppTile("Sisa budget", rp(sisa), (tPR ? Math.round(sisa / tPR * 100) : 0) + "% dari PR", sisa < 0 ? red : "#5b6b62", sisa < 0)}
+      ${ppTile("Total nilai GR", rp(tGR), pct(tGR, tPO) + "% dari PO", COL.gr)}
+      <section class="panel pp-gauges">${gauge(pct(tPO, tPR), "PO / PR", hdRp(tPO) + " / " + hdRp(tPR), tPO > tPR ? red : COL.po)}${gauge(pct(tGR, tPO), "GR / PO", hdRp(tGR) + " / " + hdRp(tPO), COL.gr)}</section>
     </div>
-    <div class="hd-col" style="grid-column:span 2">
-      <section class="panel hd-card"><header><h2>Top 10 item pengeluaran tertinggi</h2></header>
-        <div class="tw"><table><thead><tr><th>Item</th><th class="n">Nilai PO</th><th class="n">% dari total PO</th><th class="n">Nilai PR</th><th class="n">Sisa budget</th></tr></thead><tbody>
-        ${top.map(o => `<tr><td>${esc(o.item)}</td><td class="n">${rp(o.pov)}</td><td class="n">${tPO ? (o.pov / tPO * 100).toLocaleString("id-ID", { maximumFractionDigits: 2 }) + "%" : "—"}</td><td class="n">${rp(o.prv)}</td><td class="n"${neg(o.prv - o.pov)}>${rp(o.prv - o.pov)}</td></tr>`).join("")}
-        </tbody></table></div></section>
-      <section class="panel hd-card"><header><h2>PR vs PO per branch</h2></header>
-        <div class="tw"><table><thead><tr><th>Branch</th><th class="n">Nilai PR</th><th class="n">Nilai PO</th><th class="n">Sisa budget</th><th class="n">PO / PR</th><th class="n">Nilai GR</th></tr></thead><tbody>
-        ${brs.map(o => `<tr><td>${esc(o.b || "Tanpa branch")}</td><td class="n">${rp(o.pr)}</td><td class="n">${rp(o.po)}</td><td class="n"${neg(o.pr - o.po)}>${rp(o.pr - o.po)}</td><td class="n">${o.pr ? Math.round(o.po / o.pr * 100) + "%" : "—"}</td><td class="n">${rp(o.gr)}</td></tr>`).join("")}
-        <tr class="tot"><td><b>Total</b></td><td class="n"><b>${rp(tPR)}</b></td><td class="n"><b>${rp(tPO)}</b></td><td class="n"${neg(sisa)}><b>${rp(sisa)}</b></td><td class="n"><b>${tPR ? Math.round(tPO / tPR * 100) + "%" : "—"}</b></td><td class="n"><b>${rp(tGR)}</b></td></tr>
-        </tbody></table></div></section>
+    <div class="pp-row">
+      <section class="panel hd-card"><header><h2>PR vs PO vs GR per branch</h2></header>
+        <div class="hd-legend" style="padding:10px 16px 0"><span><i style="background:${COL.pr}"></i>PR</span><span><i style="background:${COL.po}"></i>PO</span><span><i style="background:${COL.gr}"></i>GR</span></div>
+        ${ppBranchBars(brs, COL)}</section>
+      <section class="panel hd-card"><header><h2>Komposisi PO per kategori</h2></header>${ppDonut(catParts, tPO)}</section>
     </div>
-  </div>
+    <div class="pp-row">
+      <section class="panel hd-card"><header><h2>Top 10 item pengeluaran tertinggi</h2></header>${ppTop(top, tPO, COL)}</section>
+      <section class="panel hd-card"><header><h2>Status SKU</h2></header>
+        <div class="hd-rings" style="grid-template-columns:repeat(2,1fr)">${ring(nSesuai, nSku, "Harga sama", COL.po, "SKU")}${ring(nDiff, nSku, "Beda harga", C.bulk, "SKU")}${ring(nTanpaPr, nSku, "Tanpa PR", red, "SKU")}${ring(nBelumPo, nSku, "Belum PO", COL.pr, "SKU")}</div>
+        <div class="pp-sku"><span>Jumlah SKU</span><b>${nSku.toLocaleString("id-ID")}</b></div></section>
+    </div>
   <section class="panel"><header><h2>Rincian per item</h2><span class="hint keep">${det.length.toLocaleString("id-ID")} baris${det.length > MAXR ? " · tampil " + MAXR : ""}</span>
       <span style="flex:1"></span><input type="search" id="hpQ" placeholder="Cari item / kategori / branch" value="${esc(S.hpQ || "")}" style="max-width:260px"><button class="btn" id="hpCopy">Copy table</button></header>
     <div class="tw"><table class="pp-det"><thead><tr>${PP_COLS.map((c, i) => `<th${i >= 4 ? ' class="n"' : ""}>${c}</th>`).join("")}</tr></thead><tbody>
@@ -87,6 +94,36 @@ function vHomePrpo() {
       ${batchPicker("hpBatch", batch)}
       <span class="row" style="gap:6px"><label for="hpGrp" class="muted">Kategori</label><select id="hpGrp">${opt("Bahan Baku", "Bahan baku (food)", grp)}${opt("Packaging", "Packaging & non food", grp)}${opt("", "Semua", grp)}</select></span>
       ${st.loading && loaded ? '<span class="muted">Memuat…</span>' : ""}</div></section>${body}`;
+}
+function ppTile(label, val, sub, color, warn) {
+  return `<section class="panel pp-tile${warn ? " warn" : ""}" style="--pp:${color}"><span>${label}</span><b>${val}</b><small>${sub || "&nbsp;"}</small></section>`;
+}
+function ppBranchBars(brs, COL) {
+  if (!brs.length) return '<div class="empty">Belum ada data.</div>';
+  const max = Math.max(...brs.map(o => Math.max(o.pr, o.po, o.gr)), 1), w = v => (v / max * 100).toFixed(1) + "%";
+  return `<div class="pp-bb">${brs.map(o => `<div class="pp-bbr" title="${esc(o.b)} · PR ${rp(o.pr)} · PO ${rp(o.po)} · GR ${rp(o.gr)}">
+    <span class="lb">${esc(o.b || "Tanpa branch")}<small${o.po > o.pr ? ' class="over"' : ""}>${o.pr ? Math.round(o.po / o.pr * 100) + "% PO/PR" : "tanpa PR"}</small></span>
+    <span class="bars"><i style="width:${w(o.pr)};background:${COL.pr}"></i><i style="width:${w(o.po)};background:${COL.po}"></i><i style="width:${w(o.gr)};background:${COL.gr}"></i></span>
+    <span class="v"><em style="color:${COL.pr}">${hdRp(o.pr)}</em><em style="color:${COL.po}">${hdRp(o.po)}</em><em style="color:${COL.gr}">${hdRp(o.gr)}</em></span></div>`).join("")}</div>`;
+}
+function ppDonut(parts, total) {
+  if (!parts.length || !total) return '<div class="empty">Belum ada data.</div>';
+  const r = 54, c = 2 * Math.PI * r; let off = 0;
+  const segs = parts.map(p => { const len = p.v / total * c, el = `<circle cx="80" cy="80" r="${r}" fill="none" stroke="${p.color}" stroke-width="22" stroke-dasharray="${len.toFixed(2)} ${(c - len).toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}" transform="rotate(-90 80 80)"><title>${esc(p.label)}: ${rp(p.v)}</title></circle>`; off += len; return el; }).join("");
+  return `<div class="pp-donut"><svg viewBox="0 0 160 160" role="img" aria-label="Komposisi PO per kategori">${segs}
+    <text x="80" y="76" text-anchor="middle" font-size="11" fill="${C.muted}">Total PO</text><text x="80" y="94" text-anchor="middle" font-size="15" font-weight="700" fill="currentColor">${hdRp(total)}</text></svg>
+    <ul>${parts.map(p => `<li><i style="background:${p.color}"></i><span>${esc(p.label)}</span><b>${Math.round(p.v / total * 100)}%</b><small>${hdRp(p.v)}</small></li>`).join("")}</ul></div>`;
+}
+function ppTop(top, tPO, COL) {
+  if (!top.length) return '<div class="empty">Belum ada data.</div>';
+  const max = Math.max(...top.map(o => Math.max(o.pov, o.prv)), 1), u = o => o.uom ? " " + esc(o.uom) : "";
+  return `<div class="pp-top">${top.map((o, k) => `<div class="pp-tr">
+    <span class="no">${k + 1}</span>
+    <div class="mid"><div class="nm"><b>${esc(o.item)}</b><span>${tPO ? (o.pov / tPO * 100).toLocaleString("id-ID", { maximumFractionDigits: 1 }) + "% dari total PO" : ""}</span></div>
+      <div class="bar"><i style="width:${(o.pov / max * 100).toFixed(1)}%;background:${COL.po}"></i>${o.prv ? `<s style="left:${(o.prv / max * 100).toFixed(1)}%;background:${COL.pr}" title="PR ${rp(o.prv)}"></s>` : ""}</div>
+      <div class="qt"><span>Qty PO <b>${ppQ(o.poq)}${u(o)}</b></span><span>Qty PR <b>${ppQ(o.prq)}${u(o)}</b></span><span>Qty GR <b>${ppQ(o.grq)}${u(o)}</b></span></div></div>
+    <div class="vals"><b>${rp(o.pov)}</b><small style="color:${COL.pr}">PR ${rp(o.prv)}</small><small${o.prv - o.pov < 0 ? ` style="color:#c0392b"` : ""}>Sisa ${rp(o.prv - o.pov)}</small></div></div>`).join("")}
+    <div class="hd-legend" style="padding:8px 0 0"><span><i style="background:${COL.po}"></i>Nilai PO</span><span><i style="background:${COL.pr};width:3px"></i>Nilai PR</span></div></div>`;
 }
 BATCH_HOOKS.hpBatch = y => { const l = BATCHES.filter(k => bYearOf(k) === +y && (batchPeriod(k) || {}).start <= todayStr()); S.hpBatch = l.slice(-1)[0] || BATCHES.filter(k => bYearOf(k) === +y)[0] || S.hpBatch; };
 document.addEventListener("change", e => {
