@@ -454,3 +454,8 @@ p.hint:not(.keep), .body.hint:not(.keep){display:none}
 @media (max-width:1200px){.pp-row3{grid-template-columns:1fr 1fr}.pp-row3>section:nth-child(2){grid-column:1/-1;order:-1}.pp-row2{grid-template-columns:1fr}}
 @media (max-width:760px){.pp-row3{grid-template-columns:1fr}}
 .hd-tipg{position:fixed;white-space:pre-line;max-width:320px;z-index:200}
+/* tabel dashboard: judul kolom tetap terlihat, per halaman */
+body[data-view="home"] #view .tw,body[data-view="dashboard"] #view .tw,body[data-view="b_dashboard"] #view .tw{max-height:70vh;overflow:auto}
+body[data-view="home"] #view .tw thead th,body[data-view="dashboard"] #view .tw thead th,body[data-view="b_dashboard"] #view .tw thead th{position:sticky;top:0;z-index:2;background:var(--surface);box-shadow:inset 0 -1px 0 var(--line)}
+.dpg{display:flex;align-items:center;justify-content:flex-end;gap:12px;padding:10px 16px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+.dpg .btn[disabled]{opacity:.45;cursor:default}

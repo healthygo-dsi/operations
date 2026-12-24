@@ -44,7 +44,8 @@ function vHomePrpo() {
   const qq = (S.hpQ || "").trim().toLowerCase();
   const det = rows.filter(r => !qq || (r.item + " " + r.cat + " " + r.branch).toLowerCase().includes(qq));
   S.hpDet = det;
-  const MAXR = 400;
+  const PG = 50, pages = Math.max(1, Math.ceil(det.length / PG)); S.tpg = S.tpg || {};
+  const pg = Math.min(Math.max(S.tpg.ppdet || 0, 0), pages - 1); S.tpg.ppdet = pg;
   const red = "#c0392b", neg = v => v < 0 ? ` style="color:${red}"` : "";
   const opt = (v, l, c) => `<option value="${esc(v)}" ${v === c ? "selected" : ""}>${esc(l)}</option>`;
   const grp = S.hpGrp === undefined ? "Bahan Baku" : S.hpGrp;
@@ -81,15 +82,15 @@ function vHomePrpo() {
         ${ppBranchBars(brs, COL)}</section>
       <section class="panel hd-card"><header><h2>Top 10 item pengeluaran tertinggi</h2></header>${ppTop(top, tPO, COL)}</section>
     </div>
-  <section class="panel"><header><h2>Rincian per item</h2><span class="hint keep">${det.length.toLocaleString("id-ID")} baris${det.length > MAXR ? " · tampil " + MAXR : ""}</span>
+  <section class="panel"><header><h2>Rincian per item</h2><span class="hint keep">${det.length.toLocaleString("id-ID")} baris</span>
       <span style="flex:1"></span><input type="search" id="hpQ" placeholder="Cari item / kategori / branch" value="${esc(S.hpQ || "")}" style="max-width:260px"><button class="btn" id="hpCopy">Copy table</button></header>
     <div class="tw"><table class="pp-det"><thead><tr>${PP_COLS.map((c, i) => `<th${i >= 4 ? ' class="n"' : ""}>${c}</th>`).join("")}</tr></thead><tbody>
-    ${det.slice(0, MAXR).map(r => `<tr><td>${esc(r.branch)}</td><td>${esc(r.cat)}</td><td>${esc(r.item)}</td><td>${esc(r.uom)}</td>
+    ${det.slice(pg * PG, pg * PG + PG).map(r => `<tr><td>${esc(r.branch)}</td><td>${esc(r.cat)}</td><td>${esc(r.item)}</td><td>${esc(r.uom)}</td>
       <td class="n">${ppQ(r.prq)}</td><td class="n">${r.prq ? rp(r.prp) : "—"}</td><td class="n">${rp(r.prv)}</td>
       <td class="n">${ppQ(r.poq)}</td><td class="n">${r.poq ? rp(r.pop) : "—"}</td><td class="n">${rp(r.pov)}</td>
       <td class="n"${neg(r.sq)}>${ppQ(r.sq)}</td><td class="n"${neg(r.sb)}>${rp(r.sb)}</td><td class="n"${r.dp !== null ? neg(r.dp) : ""}>${r.dp === null ? "" : rp(r.dp)}</td>
       <td class="n">${ppQ(r.grq)}</td><td class="n">${r.grq ? rp(r.grp) : "—"}</td><td class="n">${rp(r.grv)}</td></tr>`).join("")}
-    </tbody></table></div></section>`;
+    </tbody></table></div>${dashPager("ppdet", pg, pages, det.length)}</section>`;
   return `<section class="hd-top">${homeTabs()}<span style="flex:1"></span><div class="hd-date"><b>${esc(today)}</b><span class="muted"> · Batch berjalan </span><b>${esc(cur ? bFull(cur) : "—")}</b></div>
       <div class="hd-filters">${homeBisSel()}<span class="row" style="gap:6px"><label for="hBranch" class="muted">Branch</label><select id="hBranch">${homeBranchOpts(branch)}</select></span>
       ${batchPicker("hpBatch", batch)}
@@ -136,12 +137,12 @@ function ppTop(top, tPO, COL) {
 }
 BATCH_HOOKS.hpBatch = y => { const l = BATCHES.filter(k => bYearOf(k) === +y && (batchPeriod(k) || {}).start <= todayStr()); S.hpBatch = l.slice(-1)[0] || BATCHES.filter(k => bYearOf(k) === +y)[0] || S.hpBatch; };
 document.addEventListener("change", e => {
-  if (e.target.id === "hpBatch") { S.hpBatch = e.target.value; return render(); }
-  if (e.target.id === "hpGrp") { S.hpGrp = e.target.value; return render(); }
+  if (e.target.id === "hpBatch") { S.hpBatch = e.target.value; if (S.tpg) S.tpg.ppdet = 0; return render(); }
+  if (e.target.id === "hpGrp") { S.hpGrp = e.target.value; if (S.tpg) S.tpg.ppdet = 0; return render(); }
 });
 document.addEventListener("input", e => {
   if (e.target.id !== "hpQ") return;
-  S.hpQ = e.target.value; clearTimeout(S.hpQt); S.hpQt = setTimeout(render, 250);
+  S.hpQ = e.target.value; if (S.tpg) S.tpg.ppdet = 0; clearTimeout(S.hpQt); S.hpQt = setTimeout(render, 250);
 });
 document.addEventListener("click", e => {
   if (!e.target.closest || !e.target.closest("#hpCopy")) return;
