@@ -124,17 +124,7 @@ function vHomeShrink() {
   if (!all.length) return head + `<section class="panel"><div class="empty">Belum ada data shrinkage. Data dikirim dari spreadsheet "Rekap Hasil Appsheet Shrinkage" (menu Supabase Shrinkage) setiap pagi.</div></section>`;
   const c = shCalc(fr, cfg), nb = shNilai(fr, cfg);
   const syncTxt = st.synced ? "Data AppSheet dikirim " + new Date(st.synced).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
-  const kons = nb.out.filter(o => o.ko !== null), avgKo = kons.length ? kons.reduce((a, o) => a + o.ko, 0) / kons.length : null;
-  const avgNa = kons.length ? kons.reduce((a, o) => a + o.na, 0) / kons.length : null;
-  const g = shGrade(c.skor, cfg), gN = shGrade(avgNa, cfg);
   const body = !fr.length ? `<section class="panel"><div class="empty">Tidak ada data untuk filter ini.</div></section>` : `
-    <div class="sh-kpis">
-      ${ppTile("Out Warehouse", shQ(c.t.out_wh), "In Plating " + shQ(c.t.in_plat), C.pay)}
-      ${ppTile("Skor akurasi", c.skor === null ? "–" : (Math.round(c.skor * 10) / 10).toLocaleString("id-ID") + " " + shGradeTag(g), "5 pos × " + cfg.bobot + " poin", SH_GCOL[g])}
-      ${ppTile("Konsistensi pengisian", avgKo === null ? "–" : avgKo.toLocaleString("id-ID", { maximumFractionDigits: 1 }), nb.T + " sesi operasional", C.bulk)}
-      ${ppTile("Nilai akhir", avgNa === null ? "–" : avgNa.toLocaleString("id-ID", { maximumFractionDigits: 1 }) + " " + shGradeTag(gN), "rata-rata branch · akurasi " + cfg.wAk + "% + konsistensi " + cfg.wKo + "%", SH_GCOL[gN])}
-      ${ppTile("Pos selisih terbesar", c.worst < 0 ? "–" : SH_STEP[c.worst].label, c.worst < 0 ? "" : shPct(c.pct[c.worst]) + " (batas " + cfg.lim[c.worst] + "%)", c.worst < 0 ? C.muted : shTone(c.pct[c.worst], c.worst, cfg))}
-    </div>
     <section class="panel hd-card"><header><h2>Alur per pos</h2><span class="hint keep">${esc(shPerLabel(f.per))}${f.branch ? " · " + esc(f.branch) : " · semua branch"}</span></header>${shFlow(c, cfg)}
       ${c.notes.length ? `<p class="hint keep" style="margin:0 16px 12px;color:#b3261e">${esc(c.notes.join(". "))}.</p>` : ""}</section>
     <div class="sh-row">
