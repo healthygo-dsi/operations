@@ -167,8 +167,9 @@ function shKatTable(fr, cfg, sel) {
   return `<div class="tw"><table class="sh-kat"><thead><tr><th>Kategori</th><th class="n">Item</th><th class="n">Out WH</th>${SH_STEP.map(s => `<th class="n" title="${esc(s.label + ": " + s.desc)}">${esc(SH_SHORT[s.k])}</th>`).join("")}<th class="n">Skor</th></tr></thead><tbody>
     ${ks.map(k => { const rr = m.get(k), c = shCalc(rr, cfg), n = new Set(rr.map(r => r.base.toLowerCase())).size, gr = shGrade(c.skor, cfg);
       return `<tr class="click${k === sel ? " on" : ""}" data-shkat="${esc(k)}" tabindex="0"><td><b>${esc(k)}</b>${k === sel ? ' <small class="muted">(dipilih)</small>' : ""}</td><td class="n">${n}</td><td class="n">${shQ(c.t.out_wh)}</td>
-        ${c.pct.map((p, i) => `<td class="n" style="color:${c.has ? shTone(p, i, cfg) : "inherit"}">${c.has ? shPct(p) : "–"}</td>`).join("")}
-        <td class="n">${c.skor === null ? "–" : Math.round(c.skor)} ${shGradeTag(gr)}</td></tr>`; }).join("")}</tbody></table></div>`;
+        ${c.pct.map((p, i) => `<td class="n" style="color:${c.has ? shTone(p, i, cfg) : "inherit"}">${c.has ? shPct(p) + `<small class="sh-q">${shQ(c.sel[i])}</small>` : "–"}</td>`).join("")}
+        <td class="n">${c.skor === null ? "–" : Math.round(c.skor)} ${shGradeTag(gr)}</td></tr>`; }).join("")}</tbody></table></div>
+    <p class="hint keep" style="margin:0 16px 12px">Angka atas = % selisih, angka bawah = qty selisih. W→P = Warehouse→Prepare, P→K = Prepare→Kitchen, M→P = Matang→Plating.</p>`;
 }
 function shTrend(all, f, cfg) {
   const rows = shFilter(all, f, true), bs = [...new Set(rows.map(r => r.batch))].sort().slice(-16);
@@ -264,13 +265,14 @@ function shDetailHtml(fr, bases, d, f, single) {
       const lines = tt.map(x => `<tr><td>${esc(fmtDate(String(x[14] || "")))}</td><td><b>${esc(SH_NAME[x[6]] || x[6])}</b></td><td>${esc(x[7])}${x[6] === "out_prep" && x[9] && x[9] !== x[7] ? `<small class="muted"> → ${esc(x[9])}</small>` : ""}</td><td class="n">${shQ(x[10])}</td><td>${esc(x[11] || "")}</td><td>${esc(x[12] || "")}</td><td>${esc([x[13], shKeb(x[15])].filter(Boolean).join(" · "))}</td></tr>`).join("");
       return `<div class="sh-sesi"><div class="sh-sh"><b>${esc(bLabel(x0[1]))} · ${esc(x0[3])} ${esc(x0[4])}</b><span class="muted">${esc(x0[0])} · menu ${esc(fmtDate(String(x0[5] || "")))}</span></div>
         ${hand ? `<div class="tw"><table class="sh-mt"><thead><tr><th>Serah terima</th><th class="n">Dikirim</th><th class="n">Diterima</th><th class="n">Selisih</th><th class="n">%</th><th></th></tr></thead><tbody>${hand}</tbody></table></div>` : ""}
-        <div class="tw"><table class="sh-mt"><thead><tr><th>Tgl transaksi</th><th>Pos</th><th>Item</th><th class="n">Qty</th><th>UOM</th><th>PIC</th><th>Keterangan</th></tr></thead><tbody>${lines}</tbody></table></div></div>`;
+        <details class="sh-tx"><summary><span class="sh-show">Tampilkan</span><span class="sh-hide">Sembunyikan</span> rincian transaksi (${tt.length})</summary>
+        <div class="tw"><table class="sh-mt"><thead><tr><th>Tgl transaksi</th><th>Pos</th><th>Item</th><th class="n">Qty</th><th>UOM</th><th>PIC</th><th>Keterangan</th></tr></thead><tbody>${lines}</tbody></table></div></details></div>`;
     }).join("");
-    return `<details class="sh-item"${bi === 0 || single ? " open" : ""}><summary><b>${esc(base)}</b><span class="muted">${shQ(c.t.out_wh)} ${esc(uom)} keluar gudang · ${g.length} GR · ${reqs.length} sesi</span>
-        <span class="sh-sum">${SH_STEP.map((s, i) => `<em style="color:${c.has ? shTone(c.pct[i], i, cfg) : "inherit"}" title="${esc(s.label)}">${c.has ? shPct(c.pct[i]) : "–"}</em>`).join("")}</span></summary>
+    return `<details class="sh-item"${single ? " open" : ""}><summary><b>${esc(base)}</b><span class="muted">${shQ(c.t.out_wh)} ${esc(uom)} keluar gudang · ${g.length} GR · ${reqs.length} sesi</span>
+        <span class="sh-sum">${SH_STEP.map((s, i) => `<em style="color:${c.has ? shTone(c.pct[i], i, cfg) : "inherit"}" title="${esc(s.label + ": " + s.desc)}"><small>${esc(SH_SHORT[s.k])}</small>${c.has ? shPct(c.pct[i]) : "–"}<i>${c.has ? shQ(c.sel[i]) + " " + esc(uom) : ""}</i></em>`).join("")}</span></summary>
       <h4>WH In (GR)</h4>${grHtml}<h4>Alur per sesi</h4>${sesi || '<p class="hint keep">Tidak ada transaksi untuk filter ini.</p>'}</details>`;
   }).join("");
-  return `<p class="hint keep" style="margin-top:0">${bases.length} item · persentase di kanan: ${SH_STEP.map(s => s.label).join(" / ")}. "Dikirim" = qty Out pos sebelumnya, "Diterima" = qty In pos berikutnya.</p>${sec}`;
+  return `<p class="hint keep" style="margin-top:0">${bases.length} item · klik nama item untuk membuka GR, PO & alur per sesi. Di kanan: % selisih dan qty selisih per pos (W→P = Warehouse→Prepare, P→K = Prepare→Kitchen, M→P = Matang→Plating). "Dikirim" = qty Out pos sebelumnya, "Diterima" = qty In pos berikutnya.</p>${sec}`;
 }
 
 /* ---------- event ---------- */
