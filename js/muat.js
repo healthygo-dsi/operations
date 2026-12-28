@@ -21,7 +21,7 @@ function txNeed() {
     return perOld() ? "all" : null;
   }
   if (v === "home") {
-    if (S.hTab === "prpo") return null;
+    if (S.hTab === "prpo" || S.hTab === "shrink") return null;
     if (S.hTab === "po") return (S.hScope || "period") === "all" || perOld() ? "all" : null;
     const P = homePeriod(), n = [...new Set([...P.batches, ...P.prev, ...homeTrend(P).flatMap(x => x.batches)])].filter(old);
     return n.length ? { batches: n } : null;
