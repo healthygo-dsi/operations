@@ -1,4 +1,4 @@
-/* HealthyGo – Stok gudang per branch (rata-rata bergerak): Out, Return, Waste, Perlu Dilengkapi, Food Cost, Stok Opname, Kartu Stok.
+/* HealthyGo – Stok gudang per branch (rata-rata bergerak): Out, Return, Waste, Perlu Dilengkapi, Food Cost, Inventory, Kartu Stok.
  * Stok In otomatis dari GR Warehouse (tanggal kedatangan). Semua hitungan di Supabase (stock_ledger). Dimuat setelah home.js. */
 "use strict";
 
@@ -296,7 +296,7 @@ function vStockOpname() {
   const br = stkLoc();
   if (!S.stk.opTo) { const t = new Date(); S.stk.opTo = todayStr(); t.setDate(t.getDate() - 6); S.stk.opFrom = t.getFullYear() + "-" + pad(t.getMonth() + 1) + "-" + pad(t.getDate()); }
   const c = stkGet(["op", br, S.stk.opFrom, S.stk.opTo].join("|"), () => S.db.stockOpname(br, S.stk.opFrom, S.stk.opTo));
-  let h = `<section class="panel"><header><h2>Stok Opname ${esc(stkLocLabel(br))}</h2>${stkSiteSel()}
+  let h = `<section class="panel"><header><h2>Inventory ${esc(stkLocLabel(br))}</h2>${stkSiteSel()}
     <span class="row" style="gap:6px"><label class="muted" for="stkOpFrom">Dari</label><input type="date" id="stkOpFrom" value="${esc(S.stk.opFrom)}"><label class="muted" for="stkOpTo">s/d</label><input type="date" id="stkOpTo" value="${esc(S.stk.opTo)}"></span>
     <select id="stkGrp" aria-label="Jenis"><option value="">Semua jenis</option>${["Bahan Baku", "Packaging"].map(g => `<option ${S.stk.grp === g ? "selected" : ""}>${g}</option>`).join("")}</select>
     <input type="search" id="stkItemQ" placeholder="Cari item" value="${esc(S.stk.itemQ)}" style="max-width:200px"><button class="btn sm" id="stkOpXls">Unduh Excel</button></header>
@@ -485,7 +485,7 @@ document.addEventListener("click", async e => {
   }
   if (el.id === "stkOpXls") {
     const c = S.stk.cache[["op", br, S.stk.opFrom, S.stk.opTo].join("|")]; if (!c || !c.data) return toast("Data belum dimuat.");
-    return stkDownload("StokOpname_" + S.stk.opFrom + "_sd_" + S.stk.opTo, [["Item", "", 30], ["Kategori", "", 14], ["Jenis", "", 12], ["Satuan", "", 10], ["Saldo Awal Qty", "num", 12], ["Saldo Awal Rp", "money", 14], ["Qty In", "num", 10], ["Rp In", "money", 14], ["Qty Out", "num", 10], ["Rp Out", "money", 14], ["Qty Return", "num", 10], ["Rp Return", "money", 14], ["Qty Kirim", "num", 10], ["Rp Kirim", "money", 12], ["Qty Waste", "num", 10], ["Rp Waste", "money", 12], ["Sisa Qty", "num", 12], ["Sisa Rp", "money", 14]],
+    return stkDownload("Inventory_" + S.stk.opFrom + "_sd_" + S.stk.opTo, [["Item", "", 30], ["Kategori", "", 14], ["Jenis", "", 12], ["Satuan", "", 10], ["Saldo Awal Qty", "num", 12], ["Saldo Awal Rp", "money", 14], ["Qty In", "num", 10], ["Rp In", "money", 14], ["Qty Out", "num", 10], ["Rp Out", "money", 14], ["Qty Return", "num", 10], ["Rp Return", "money", 14], ["Qty Kirim", "num", 10], ["Rp Kirim", "money", 12], ["Qty Waste", "num", 10], ["Rp Waste", "money", 12], ["Sisa Qty", "num", 12], ["Sisa Rp", "money", 14]],
       c.data.map(r => [r.item, r.category, r.grp, r.uom, r.aw_q, Math.round(r.aw_a), r.in_q, Math.round(r.in_a), r.out_q, Math.round(r.out_a), r.ret_q, Math.round(r.ret_a), num(r.tf_q), Math.round(num(r.tf_a)), r.ws_q, Math.round(r.ws_a), num(r.aw_q) + num(r.in_q) - num(r.out_q) + num(r.ret_q) - num(r.tf_q), Math.round(num(r.aw_a) + num(r.in_a) - num(r.out_a) + num(r.ret_a) - num(r.tf_a))]));
   }
   if (el.id === "stkCardXls") {

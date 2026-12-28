@@ -28,7 +28,7 @@ const MENUS = [
   { key: "s_waste",      group: "Stok",         label: "Waste",           levels: ["none", "view", "edit"] },
   { key: "s_fix",        group: "Stok",         label: "Padanan Item",    levels: ["none", "view", "edit"] },
   { key: "s_cost",       group: "Stok",         label: "Food Cost",       levels: ["none", "view"] },
-  { key: "s_opname",     group: "Stok",         label: "Stok Opname",     levels: ["none", "view"] },
+  { key: "s_opname",     group: "Stok",         label: "Inventory",       levels: ["none", "view"] },
   { key: "s_card",       group: "Stok",         label: "Kartu Stok",      levels: ["none", "view"] },
   { key: "s_tf",         group: "Stok",         label: "Mutasi Stok (DC / Mini Warehouse / antar kitchen)", levels: ["none", "view", "edit"] },
   { key: "s_resep",      group: "Stok",         label: "Resep",           levels: ["none", "view", "edit"] }
