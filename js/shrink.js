@@ -76,7 +76,6 @@ function shFilter(rows, f, skipPer) {
 function shF(rows) {
   const P = shPeriods(rows); S.hs = S.hs || {};
   if (!S.hs.per || !(S.hs.per.startsWith("m:") ? P.ms.includes(S.hs.per.slice(2)) : P.bs.includes(S.hs.per.slice(2)))) S.hs.per = P.def ? "b:" + P.def : "";
-  if (S.hs.kat === undefined && rows.length) S.hs.kat = rows.some(r => r.kat === "Protein") ? "Protein" : "";   // bawaan Protein: kategori yang dicatat lengkap sampai plating
   return { per: S.hs.per, hari: S.hs.hari || "", sesi: S.hs.sesi || "", kat: S.hs.kat || "", branch: homeBranch(), P };
 }
 const shPerLabel = per => !per ? "—" : per.startsWith("m:") ? shMonth(per.slice(2)) : bFull(per.slice(2));
@@ -123,18 +122,17 @@ function vHomeShrink() {
   if (!st.rows) return head + `<section class="panel"><div class="empty">${st.err ? "Data shrinkage gagal dimuat: " + esc(st.err) : "Memuat data shrinkage…"}</div></section>`;
   if (!all.length) return head + `<section class="panel"><div class="empty">Belum ada data shrinkage. Data dikirim dari spreadsheet "Rekap Hasil Appsheet Shrinkage" (menu Supabase Shrinkage) setiap pagi.</div></section>`;
   const c = shCalc(fr, cfg), nb = shNilai(fr, cfg);
-  const syncTxt = st.synced ? "Data AppSheet dikirim " + new Date(st.synced).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
   const body = !fr.length ? `<section class="panel"><div class="empty">Tidak ada data untuk filter ini.</div></section>` : `
     <section class="panel hd-card"><header><h2>Alur per pos</h2><span class="hint keep">${esc(shPerLabel(f.per))}${f.branch ? " · " + esc(f.branch) : " · semua branch"}</span></header>${shFlow(c, cfg)}
       ${c.notes.length ? `<p class="hint keep" style="margin:0 16px 12px;color:#b3261e">${esc(c.notes.join(". "))}.</p>` : ""}</section>
     <div class="sh-row">
-      <section class="panel hd-card"><header><h2>Rekap per kategori</h2><span class="hint keep">Semua kategori · klik baris untuk detail item, GR & PO</span></header>${shKatTable(shFilter(all, Object.assign({}, f, { kat: "" })), cfg, f.kat)}</section>
+      <section class="panel hd-card"><header><h2>Rekap per kategori</h2></header>${shKatTable(shFilter(all, Object.assign({}, f, { kat: "" })), cfg, f.kat)}</section>
       <section class="panel hd-card"><header><h2>Tren skor per batch</h2><span class="hint keep">${f.branch ? esc(f.branch) : "Semua branch"}${f.kat ? " · " + esc(f.kat) : ""}</span></header>${shTrend(all, f, cfg)}</section>
     </div>
     <section class="panel"><header><h2>Volume & selisih per branch</h2></header>${shBranchTable(nb, fr, cfg)}</section>
-    <section class="panel"><header><h2>Nilai branch</h2><span class="hint keep">Akurasi ${cfg.wAk}% + konsistensi pengisian ${cfg.wKo}% · ${nb.T} sesi operasional</span></header>${shNilaiTable(nb, cfg)}</section>
+    <section class="panel"><header><h2>Nilai branch</h2></header>${shNilaiTable(nb, cfg)}</section>
     ${shDetail(fr)}`;
-  return head + (syncTxt ? `<p class="hint keep" style="margin:-4px 2px 10px">${esc(syncTxt)} · batas selisih ${SH_STEP.map((s, i) => s.label + " " + cfg.lim[i] + "%").join(", ")}</p>` : "") + body;
+  return head + body;
 }
 const SH_KORD = ["Protein", "Karbohidrat", "Sayur", "Bahan Baku", "Bumbu", "Buah"];
 const shKatOrder = k => { const i = SH_KORD.indexOf(k); return i < 0 ? 99 : i; };
@@ -156,13 +154,12 @@ function shKatTable(fr, cfg, sel) {
   if (!ks.length) return '<div class="empty">Belum ada data.</div>';
   // baris atas = qty tiap pos; baris bawah = % selisih dari kolom sebelumnya ke kolom itu (dibagi qty kolom sebelumnya)
   const cols = ["out_wh", "in_prep", "out_prep", "in_kit", "out_kit", "in_plat"];
-  return `<div class="tw"><table class="sh-kat"><thead><tr><th>Kategori</th><th class="n">Item</th><th></th>${cols.map(k => `<th class="n">${esc(SH_NAME[k])}</th>`).join("")}<th class="n">Skor</th></tr></thead><tbody>
+  return `<div class="tw"><table class="sh-kat"><thead><tr><th>Kategori</th><th class="n">Item</th>${cols.map(k => `<th class="n">${esc(SH_NAME[k])}</th>`).join("")}<th class="n">Skor</th></tr></thead><tbody>
     ${ks.map(k => { const rr = m.get(k), c = shCalc(rr, cfg), n = new Set(rr.map(r => r.base.toLowerCase())).size, gr = shGrade(c.skor, cfg), on = k === sel ? " on" : "";
       const pc = (i) => { const s = SH_STEP[i]; return `<td class="n" style="color:${c.has ? shTone(c.pct[i], i, cfg) : "inherit"}" data-ht="${esc(s.label)}: (${esc(SH_NAME[s.from])} − ${esc(SH_NAME[s.to])}) ÷ ${esc(SH_NAME[s.from])} = ${shQ(c.sel[i])} ÷ ${shQ(c.t[s.from])}">${c.has ? shPct(c.pct[i]) : "–"}</td>`; };
-      return `<tr class="click sh-k1${on}" data-shkat="${esc(k)}" tabindex="0"><td rowspan="2"><b>${esc(k)}</b>${on ? '<small class="muted" style="display:block">dipilih</small>' : ""}</td><td class="n" rowspan="2">${n}</td><td class="sh-lbl">Qty</td>
+      return `<tr class="click sh-k1${on}" data-shkat="${esc(k)}" tabindex="0"><td rowspan="2"><b>${esc(k)}</b>${on ? '<small class="muted" style="display:block">dipilih</small>' : ""}</td><td class="n" rowspan="2">${n}</td>
           ${cols.map(x => `<td class="n">${c.t[x] ? shQ(c.t[x]) : "–"}</td>`).join("")}<td class="n" rowspan="2">${c.skor === null ? "–" : Math.round(c.skor)} ${shGradeTag(gr)}</td></tr>
-        <tr class="click sh-k2${on}" data-shkat="${esc(k)}"><td class="sh-lbl">% selisih</td><td class="n muted">–</td>${[0, 1, 2, 3, 4].map(pc).join("")}</tr>`; }).join("")}</tbody></table></div>
-    <p class="hint keep" style="margin:0 16px 12px">Baris atas = qty tiap pos. Baris bawah = % selisih dari kolom sebelumnya, dibagi qty kolom sebelumnya. Contoh: % di bawah Out Prepare = (In Prepare − Out Prepare) ÷ In Prepare. 100% berarti pos itu belum menginput apa pun.</p>`;
+        <tr class="click sh-k2${on}" data-shkat="${esc(k)}"><td class="n muted">–</td>${[0, 1, 2, 3, 4].map(pc).join("")}</tr>`; }).join("")}</tbody></table></div>`;
 }
 function shTrend(all, f, cfg) {
   const rows = shFilter(all, f, true), bs = [...new Set(rows.map(r => r.batch))].sort().slice(-16);
@@ -204,7 +201,7 @@ function shDetail(fr) {
   const PG = 50, pages = Math.max(1, Math.ceil(det.length / PG)); S.tpg = S.tpg || {};
   const pg = Math.min(Math.max(S.tpg.shdet || 0, 0), pages - 1); S.tpg.shdet = pg;
   const red = v => v < 0 ? ' style="color:#c0392b"' : "";
-  return `<section class="panel" id="shDet"><header><h2>Detail item</h2><span class="hint keep">${det.length.toLocaleString("id-ID")} baris · klik baris untuk alur & GR/PO</span><span style="flex:1"></span>
+  return `<section class="panel" id="shDet"><header><h2>Detail item</h2><span class="hint keep">${det.length.toLocaleString("id-ID")} baris</span><span style="flex:1"></span>
       <input type="search" id="hsQ" placeholder="Cari item / kategori / branch / hari" value="${esc(S.hsQ || "")}" style="max-width:260px"><button class="btn" id="hsCopy">Copy table</button></header>
     <div class="tw"><table class="pp-det sh-det"><thead><tr>${SH_DCOLS.map((h, i) => `<th${i >= 6 ? ' class="n"' : ""}>${h}</th>`).join("")}</tr></thead><tbody>
     ${det.slice(pg * PG, pg * PG + PG).map(r => { const v = r.v; return `<tr class="click" data-shitem="${esc(r.base)}" data-shkat2="${esc(r.kat)}" tabindex="0"><td>${esc(bLabel(r.batch))}</td><td>${esc(r.hari)}</td><td>${esc(r.sesi)}</td><td>${esc(r.br)}</td><td>${esc(r.kat)}</td><td>${esc(r.item)}</td>
@@ -261,11 +258,13 @@ function shDetailHtml(fr, bases, d, f, single) {
         <details class="sh-tx"><summary><span class="sh-show">Tampilkan</span><span class="sh-hide">Sembunyikan</span> rincian transaksi (${tt.length})</summary>
         <div class="tw"><table class="sh-mt"><thead><tr><th>Tgl transaksi</th><th>Pos</th><th>Item</th><th class="n">Qty</th><th>UOM</th><th>PIC</th><th>Keterangan</th></tr></thead><tbody>${lines}</tbody></table></div></details></div>`;
     }).join("");
-    return `<details class="sh-item"${single ? " open" : ""}><summary><b>${esc(base)}</b><span class="muted">${shQ(c.t.out_wh)} ${esc(uom)} keluar gudang · ${g.length} GR · ${reqs.length} sesi</span>
-        <span class="sh-sum">${SH_STEP.map((s, i) => `<em style="color:${c.has ? shTone(c.pct[i], i, cfg) : "inherit"}" title="${esc(s.label + ": " + s.desc)}"><small>${esc(SH_SHORT[s.k])}</small>${c.has ? shPct(c.pct[i]) : "–"}<i>${c.has ? shQ(c.sel[i]) + " " + esc(uom) : ""}</i></em>`).join("")}</span></summary>
+    const cols = ["out_wh", "in_prep", "out_prep", "in_kit", "out_kit", "in_plat"];
+    return `<details class="sh-item"${single ? " open" : ""}><summary class="sh-igrid"><span class="sh-iname"><b>${esc(base)}</b><small class="muted">${esc(uom)} · ${g.length} GR · ${reqs.length} sesi</small></span>
+        ${cols.map(k => `<span class="n">${c.t[k] ? shQ(c.t[k]) : "–"}</span>`).join("")}
+        <span class="n muted sh-p">–</span>${[0, 1, 2, 3, 4].map(i => `<span class="n sh-p" style="color:${c.has ? shTone(c.pct[i], i, cfg) : "inherit"}" data-ht="${esc(SH_STEP[i].label)}: ${shQ(c.sel[i])} ÷ ${shQ(c.t[SH_STEP[i].from])}">${c.has ? shPct(c.pct[i]) : "–"}</span>`).join("")}</summary>
       <h4>WH In (GR)</h4>${grHtml}<h4>Alur per sesi</h4>${sesi || '<p class="hint keep">Tidak ada transaksi untuk filter ini.</p>'}</details>`;
   }).join("");
-  return `<p class="hint keep" style="margin-top:0">${bases.length} item · klik nama item untuk membuka GR, PO & alur per sesi. Di kanan: % selisih dan qty selisih per pos (W→P = Warehouse→Prepare, P→K = Prepare→Kitchen, M→P = Matang→Plating). "Dikirim" = qty Out pos sebelumnya, "Diterima" = qty In pos berikutnya.</p>${sec}`;
+  return `<div class="sh-igrid sh-ihead"><span>Item (${bases.length})</span>${["out_wh", "in_prep", "out_prep", "in_kit", "out_kit", "in_plat"].map(k => `<span class="n">${esc(SH_NAME[k])}</span>`).join("")}</div>${sec}`;
 }
 
 /* ---------- event ---------- */
