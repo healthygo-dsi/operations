@@ -154,12 +154,15 @@ function shKatTable(fr, cfg, sel) {
   const m = new Map(); fr.forEach(r => { const a = m.get(r.kat) || []; a.push(r); m.set(r.kat, a); });
   const ks = [...m.keys()].sort((a, b) => shKatOrder(a) - shKatOrder(b) || a.localeCompare(b));
   if (!ks.length) return '<div class="empty">Belum ada data.</div>';
-  return `<div class="tw"><table class="sh-kat"><thead><tr><th>Kategori</th><th class="n">Item</th><th class="n">Out WH</th>${SH_STEP.map(s => `<th class="n" title="${esc(s.label + ": " + s.desc)}">${esc(SH_SHORT[s.k])}</th>`).join("")}<th class="n">Skor</th></tr></thead><tbody>
-    ${ks.map(k => { const rr = m.get(k), c = shCalc(rr, cfg), n = new Set(rr.map(r => r.base.toLowerCase())).size, gr = shGrade(c.skor, cfg);
-      return `<tr class="click${k === sel ? " on" : ""}" data-shkat="${esc(k)}" tabindex="0"><td><b>${esc(k)}</b>${k === sel ? ' <small class="muted">(dipilih)</small>' : ""}</td><td class="n">${n}</td><td class="n">${shQ(c.t.out_wh)}</td>
-        ${c.pct.map((p, i) => `<td class="n" style="color:${c.has ? shTone(p, i, cfg) : "inherit"}">${c.has ? shPct(p) + `<small class="sh-q">${shQ(c.sel[i])}</small>` : "–"}</td>`).join("")}
-        <td class="n">${c.skor === null ? "–" : Math.round(c.skor)} ${shGradeTag(gr)}</td></tr>`; }).join("")}</tbody></table></div>
-    <p class="hint keep" style="margin:0 16px 12px">Angka atas = % selisih, angka bawah = qty selisih. W→P = Warehouse→Prepare, P→K = Prepare→Kitchen, M→P = Matang→Plating.</p>`;
+  // baris atas = qty tiap pos; baris bawah = % selisih dari kolom sebelumnya ke kolom itu (dibagi qty kolom sebelumnya)
+  const cols = ["out_wh", "in_prep", "out_prep", "in_kit", "out_kit", "in_plat"];
+  return `<div class="tw"><table class="sh-kat"><thead><tr><th>Kategori</th><th class="n">Item</th><th></th>${cols.map(k => `<th class="n">${esc(SH_NAME[k])}</th>`).join("")}<th class="n">Skor</th></tr></thead><tbody>
+    ${ks.map(k => { const rr = m.get(k), c = shCalc(rr, cfg), n = new Set(rr.map(r => r.base.toLowerCase())).size, gr = shGrade(c.skor, cfg), on = k === sel ? " on" : "";
+      const pc = (i) => { const s = SH_STEP[i]; return `<td class="n" style="color:${c.has ? shTone(c.pct[i], i, cfg) : "inherit"}" data-ht="${esc(s.label)}: (${esc(SH_NAME[s.from])} − ${esc(SH_NAME[s.to])}) ÷ ${esc(SH_NAME[s.from])} = ${shQ(c.sel[i])} ÷ ${shQ(c.t[s.from])}">${c.has ? shPct(c.pct[i]) : "–"}</td>`; };
+      return `<tr class="click sh-k1${on}" data-shkat="${esc(k)}" tabindex="0"><td rowspan="2"><b>${esc(k)}</b>${on ? '<small class="muted" style="display:block">dipilih</small>' : ""}</td><td class="n" rowspan="2">${n}</td><td class="sh-lbl">Qty</td>
+          ${cols.map(x => `<td class="n">${c.t[x] ? shQ(c.t[x]) : "–"}</td>`).join("")}<td class="n" rowspan="2">${c.skor === null ? "–" : Math.round(c.skor)} ${shGradeTag(gr)}</td></tr>
+        <tr class="click sh-k2${on}" data-shkat="${esc(k)}"><td class="sh-lbl">% selisih</td><td class="n muted">–</td>${[0, 1, 2, 3, 4].map(pc).join("")}</tr>`; }).join("")}</tbody></table></div>
+    <p class="hint keep" style="margin:0 16px 12px">Baris atas = qty tiap pos. Baris bawah = % selisih dari kolom sebelumnya, dibagi qty kolom sebelumnya. Contoh: % di bawah Out Prepare = (In Prepare − Out Prepare) ÷ In Prepare. 100% berarti pos itu belum menginput apa pun.</p>`;
 }
 function shTrend(all, f, cfg) {
   const rows = shFilter(all, f, true), bs = [...new Set(rows.map(r => r.batch))].sort().slice(-16);
