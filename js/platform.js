@@ -638,9 +638,14 @@
     const foot = document.querySelector(".side .foot");
     if (!foot || document.getElementById("hgUser")) return;
     const d = document.createElement("div");
-    d.id = "hgUser"; d.style.cssText = "font-size:12px";
-    d.innerHTML = 'Masuk sebagai <b></b><div id="hgRole" class="muted"></div><a href="#" id="hgChPwLink" style="color:inherit">Ganti password</a> · <a href="#" id="hgOut" style="color:inherit">Keluar</a>';
-    d.querySelector("b").textContent = p.name || p.username; d.querySelector("b").title = p.username;
+    d.id = "hgUser";
+    const ic = path => '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + path + '</svg>';
+    d.innerHTML = '<div class="uc-top"><span class="uc-av" aria-hidden="true"></span><div class="uc-id"><b class="uc-name"></b><div id="hgRole" class="uc-role"></div></div></div>'
+      + '<div class="uc-act"><a href="#" id="hgChPwLink" title="Ganti password">' + ic('<circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3 20 3M16 7l3 3M14 9l2 2"/>') + 'Password</a>'
+      + '<a href="#" id="hgOut" title="Keluar dari akun">' + ic('<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l-5-5 5-5M5 12h11"/>') + 'Keluar</a></div>';
+    const nm = p.name || p.username;
+    d.querySelector(".uc-name").textContent = nm; d.querySelector(".uc-name").title = "Masuk sebagai " + p.username;
+    d.querySelector(".uc-av").textContent = (nm.trim().split(/\s+/).slice(0, 2).map(w => w[0]).join("") || "?").toUpperCase();
     d.querySelector("#hgChPwLink").onclick = e => { e.preventDefault(); changePasswordOverlay(); };
     d.querySelector("#hgOut").onclick = e => { e.preventDefault(); try { localStorage.removeItem(LS_ACT); } catch { } sb.auth.signOut({ scope: "local" }).then(() => location.replace(siteUrl())); };
     foot.appendChild(d);
