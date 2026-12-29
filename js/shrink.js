@@ -1,6 +1,6 @@
 /* Main Dashboard – tab "Shrinkage": selisih per pos dari data AppSheet Movement Stock (setara file "Rekap Hasil Appsheet Shrinkage").
  * Data transaksi dikirim Apps Script SupabaseShrinkage.gs tiap pagi; rekap per pos dihitung di server (hg_shrink).
- * Skor & nilai branch memakai rumus yang sama dengan sheet Dashboard / Nilai Branch. Batas & bobot diatur di Setting › Shrinkage. */
+ * % selisih memakai rumus yang sama dengan sheet Dashboard. Batas selisih (untuk warna) diatur di Setting › Shrinkage. */
 const SH_POS = [["out_wh", "Out Warehouse"], ["in_prep", "In Prepare"], ["out_prep", "Out Prepare"], ["in_sk", "In Stock Keeper"], ["out_sk", "Out Stock Keeper"],
   ["in_kit", "In Kitchen"], ["out_kit", "Out Kitchen"], ["in_plat", "In Plating"], ["ret", "Return"]];
 const SH_NAME = Object.fromEntries(SH_POS);
@@ -12,9 +12,8 @@ const SH_STEP = [
   { k: "m", label: "Masak", from: "in_kit", to: "out_kit", desc: "In Kitchen − Out Kitchen" },
   { k: "mp", label: "Matang→Plating", from: "out_kit", to: "in_plat", desc: "Out Kitchen − In Plating" }];
 const SH_SHORT = { wp: "W→P", p: "Prepare", pk: "P→K", m: "Masak", mp: "M→P" };
-const SH_FILL = ["in_prep", "out_prep", "in_kit", "out_kit", "in_plat"];   // pos yang dicek di konsistensi pengisian
 const SH_HARI = ["SENIN", "SELASA", "RABU", "KAMIS", "JUM'AT", "SABTU", "MINGGU"];
-const SH_DEF = { lim: [10, 25, 10, 50, 25], bobot: 20, a: 90, b: 75, c: 60, wAk: 50, wKo: 50 };
+const SH_DEF = { lim: [10, 25, 10, 50, 25] };
 const shQ = n => (+n || 0).toLocaleString("id-ID", { maximumFractionDigits: 2 });
 const shPct = v => v === null || v === undefined ? "–" : (Math.round(v * 1000) / 10).toLocaleString("id-ID", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%";
 const shSt = () => S.hsh || (S.hsh = { rows: null, synced: "", loading: false, err: "", errAt: 0 });
@@ -44,20 +43,15 @@ function shCalc(rows, cfg) {
   const t = shSum(rows), ow = t.out_wh;
   const sel = SH_STEP.map(s => t[s.from] - t[s.to]);
   const pct = SH_STEP.map((s, i) => !ow ? 0 : i === 0 ? sel[0] / ow : (t[s.from] ? sel[i] / t[s.from] : 1));
-  const pts = pct.map((p, i) => Math.abs(p) >= cfg.lim[i] / 100 ? 0 : cfg.bobot * (1 - Math.abs(p) / (cfg.lim[i] / 100)));
   const has = ow > 0;
-  const skor = has ? Math.max(0, Math.min(100, pts.reduce((a, b) => a + b, 0))) : null;
   const rel = pct.map((p, i) => Math.abs(p) / (cfg.lim[i] / 100));
   const worst = has ? rel.indexOf(Math.max(...rel)) : -1;
   const opGt = rows.filter(r => r.v.in_prep - r.v.out_prep < 0).length;
   const notes = [];
   if (has && pct.some(p => Math.abs(p) > 1)) notes.push("Ada selisih di atas 100%, cek kemungkinan salah input");
   if (opGt) notes.push(opGt + " baris Out Prepare lebih besar dari In Prepare");
-  return { t, sel, pct, pts, skor, worst, opGt, has, sk: t.in_sk - t.out_sk, notes };
+  return { t, sel, pct, worst, opGt, has, sk: t.in_sk - t.out_sk, notes };
 }
-const shGrade = (v, cfg) => v === null || v === undefined ? "-" : v >= cfg.a ? "A" : v >= cfg.b ? "B" : v >= cfg.c ? "C" : "D";
-const SH_GCOL = { A: "#1d7448", B: "#3aa6a0", C: "#e8a33d", D: "#c0392b", "-": "#8a9a90" };
-const shGradeTag = g => `<span class="sh-g" style="--g:${SH_GCOL[g] || "#8a9a90"}">${g}</span>`;
 // warna selisih: hijau < separuh batas, kuning < batas, merah ≥ batas
 const shTone = (p, i, cfg) => { const r = Math.abs(p) / (cfg.lim[i] / 100); return r >= 1 ? "#c0392b" : r >= 0.5 ? "#c77c0e" : "#1d7448"; };
 
@@ -80,27 +74,6 @@ function shF(rows) {
 }
 const shPerLabel = per => !per ? "—" : per.startsWith("m:") ? shMonth(per.slice(2)) : bFull(per.slice(2));
 
-/* ---------- nilai branch (akurasi + konsistensi) ---------- */
-function shNilai(fr, cfg) {
-  const opsAll = new Set(fr.filter(r => r.v.out_wh > 0).map(r => r.req));   // sesi operasional: ada Out Warehouse di minimal satu branch
-  const T = opsAll.size, brs = [...new Set(fr.map(r => r.br))].sort((a, b) => shBrOrder(a) - shBrOrder(b));
-  const out = brs.map(br => {
-    const rr = fr.filter(r => r.br === br), c = shCalc(rr, cfg);
-    const N = new Set(rr.filter(r => r.v.out_wh > 0).map(r => r.req)).size;
-    const pS = T ? Math.min(1, N / T) : 0;
-    const pP = N ? SH_FILL.reduce((a, k) => a + Math.min(1, new Set(rr.filter(r => r.v[k] > 0).map(r => r.req)).size / N), 0) / SH_FILL.length : 0;
-    const ak = c.has ? Math.round(c.skor * 10) / 10 : null, ko = c.has ? Math.round(100 * (pS + pP) / 2 * 10) / 10 : null;
-    const na = c.has ? Math.round((cfg.wAk / 100 * ak + cfg.wKo / 100 * ko) * 10) / 10 : null;
-    const notes = [];
-    if (!c.has) notes.push("Tidak ada data untuk filter ini");
-    else { if (T - N > 0) notes.push("Tidak input " + (T - N) + " dari " + T + " sesi"); if (pP < 0.9) notes.push("Pos yang terisi baru " + Math.round(pP * 100) + "%");
-      if (c.pct.some(p => Math.abs(p) > 1)) notes.push("Ada selisih di atas 100%, cek salah input"); }
-    return { br, c, N, pS, pP, ak, ko, na, notes };
-  });
-  const ranked = out.filter(o => o.na !== null).map(o => o.na).sort((a, b) => b - a);
-  out.forEach(o => { o.rank = o.na === null ? "" : ranked.indexOf(o.na) + 1; });
-  return { T, out };
-}
 const shBrOrder = b => { const d = (S.branchDocs || []).find(x => x.name === b); return d ? (d.order ?? 999) : 999; };
 
 /* ---------- tampilan ---------- */
@@ -121,16 +94,12 @@ function vHomeShrink() {
   const head = `<section class="hd-top">${homeTabs()}<span style="flex:1"></span><div class="hd-date"><b>${esc(today)}</b><span class="muted"> · Batch berjalan </span><b>${esc(cur ? bFull(cur) : "—")}</b></div>${filters}</section>`;
   if (!st.rows) return head + `<section class="panel"><div class="empty">${st.err ? "Data shrinkage gagal dimuat: " + esc(st.err) : "Memuat data shrinkage…"}</div></section>`;
   if (!all.length) return head + `<section class="panel"><div class="empty">Belum ada data shrinkage. Data dikirim dari spreadsheet "Rekap Hasil Appsheet Shrinkage" (menu Supabase Shrinkage) setiap pagi.</div></section>`;
-  const c = shCalc(fr, cfg), nb = shNilai(fr, cfg);
+  const c = shCalc(fr, cfg);
   const body = !fr.length ? `<section class="panel"><div class="empty">Tidak ada data untuk filter ini.</div></section>` : `
     <section class="panel hd-card"><header><h2>Alur per pos</h2><span class="hint keep">${esc(shPerLabel(f.per))}${f.branch ? " · " + esc(f.branch) : " · semua branch"}</span></header>${shFlow(c, cfg)}
       ${c.notes.length ? `<p class="hint keep" style="margin:0 16px 12px;color:#b3261e">${esc(c.notes.join(". "))}.</p>` : ""}</section>
-    <div class="sh-row">
-      <section class="panel hd-card"><header><h2>Rekap per kategori</h2></header>${shKatTable(shFilter(all, Object.assign({}, f, { kat: "" })), cfg, f.kat)}</section>
-      <section class="panel hd-card"><header><h2>Tren skor per batch</h2><span class="hint keep">${f.branch ? esc(f.branch) : "Semua branch"}${f.kat ? " · " + esc(f.kat) : ""}</span></header>${shTrend(all, f, cfg)}</section>
-    </div>
-    <section class="panel"><header><h2>Volume & selisih per branch</h2></header>${shBranchTable(nb, fr, cfg)}</section>
-    <section class="panel"><header><h2>Nilai branch</h2></header>${shNilaiTable(nb, cfg)}</section>
+    <section class="panel hd-card"><header><h2>Rekap per kategori</h2></header>${shKatTable(shFilter(all, Object.assign({}, f, { kat: "" })), cfg, f.kat)}</section>
+    <section class="panel"><header><h2>Volume & selisih per branch</h2></header>${shBranchTable(fr, cfg)}</section>
     ${shDetail(fr)}`;
   return head + body;
 }
@@ -142,9 +111,9 @@ function shFlow(c, cfg) {
   const max = Math.max(1, ...nodes.map(k => c.t[k]));
   const box = k => `<div class="sh-node"><span>${SH_NAME[k]}</span><b>${shQ(c.t[k])}</b><i style="width:${(c.t[k] / max * 100).toFixed(1)}%"></i></div>`;
   const arrow = i => { const col = shTone(c.pct[i], i, cfg);
-    return `<div class="sh-arrow" style="--t:${col}" data-ht="${esc(SH_STEP[i].label)}: ${esc(SH_STEP[i].desc)} = ${shQ(c.sel[i])} (${shPct(c.pct[i])}) · batas ${cfg.lim[i]}% · poin ${(Math.round(c.pts[i] * 10) / 10).toLocaleString("id-ID")} dari ${cfg.bobot}">
+    return `<div class="sh-arrow" style="--t:${col}" data-ht="${esc(SH_STEP[i].label)}: ${esc(SH_STEP[i].desc)} = ${shQ(c.sel[i])} (${shPct(c.pct[i])}) · batas ${cfg.lim[i]}%">
       <small>${esc(SH_STEP[i].label)}</small><b>${shPct(c.pct[i])}</b><em>${shQ(c.sel[i])}</em><span class="ar">→</span></div>`; };
-  const sk = c.t.in_sk || c.t.out_sk ? `<p class="hint keep" style="margin:0 16px 10px">Stock Keeper (khusus Kapuk, tidak ikut skor): In ${shQ(c.t.in_sk)} · Out ${shQ(c.t.out_sk)} · selisih ${shQ(c.sk)}</p>` : "";
+  const sk = c.t.in_sk || c.t.out_sk ? `<p class="hint keep" style="margin:0 16px 10px">Stock Keeper (khusus Kapuk): In ${shQ(c.t.in_sk)} · Out ${shQ(c.t.out_sk)} · selisih ${shQ(c.sk)}</p>` : "";
   return `<div class="sh-flow">${nodes.map((k, i) => box(k) + (i < 5 ? arrow(i) : "")).join("")}</div>${sk}
     <div class="sh-ret muted">Return ${shQ(c.t.ret)}</div>`;
 }
@@ -154,43 +123,21 @@ function shKatTable(fr, cfg, sel) {
   if (!ks.length) return '<div class="empty">Belum ada data.</div>';
   // baris atas = qty tiap pos; baris bawah = % selisih dari kolom sebelumnya ke kolom itu (dibagi qty kolom sebelumnya)
   const cols = ["out_wh", "in_prep", "out_prep", "in_kit", "out_kit", "in_plat"];
-  return `<div class="tw"><table class="sh-kat"><thead><tr><th>Kategori</th><th class="n">Item</th>${cols.map(k => `<th class="n">${esc(SH_NAME[k])}</th>`).join("")}<th class="n">Skor</th></tr></thead><tbody>
-    ${ks.map(k => { const rr = m.get(k), c = shCalc(rr, cfg), n = new Set(rr.map(r => r.base.toLowerCase())).size, gr = shGrade(c.skor, cfg), on = k === sel ? " on" : "";
+  return `<div class="tw"><table class="sh-kat"><thead><tr><th>Kategori</th><th class="n">Item</th>${cols.map(k => `<th class="n">${esc(SH_NAME[k])}</th>`).join("")}</tr></thead><tbody>
+    ${ks.map(k => { const rr = m.get(k), c = shCalc(rr, cfg), n = new Set(rr.map(r => r.base.toLowerCase())).size, on = k === sel ? " on" : "";
       const pc = (i) => { const s = SH_STEP[i]; return `<td class="n" style="color:${c.has ? shTone(c.pct[i], i, cfg) : "inherit"}" data-ht="${esc(s.label)}: (${esc(SH_NAME[s.from])} − ${esc(SH_NAME[s.to])}) ÷ ${esc(SH_NAME[s.from])} = ${shQ(c.sel[i])} ÷ ${shQ(c.t[s.from])}">${c.has ? shPct(c.pct[i]) : "–"}</td>`; };
       return `<tr class="click sh-k1${on}" data-shkat="${esc(k)}" tabindex="0"><td rowspan="2"><b>${esc(k)}</b>${on ? '<small class="muted" style="display:block">dipilih</small>' : ""}</td><td class="n" rowspan="2">${n}</td>
-          ${cols.map(x => `<td class="n">${c.t[x] ? shQ(c.t[x]) : "–"}</td>`).join("")}<td class="n" rowspan="2">${c.skor === null ? "–" : Math.round(c.skor)} ${shGradeTag(gr)}</td></tr>
+          ${cols.map(x => `<td class="n">${c.t[x] ? shQ(c.t[x]) : "–"}</td>`).join("")}</tr>
         <tr class="click sh-k2${on}" data-shkat="${esc(k)}"><td class="n muted">–</td>${[0, 1, 2, 3, 4].map(pc).join("")}</tr>`; }).join("")}</tbody></table></div>`;
 }
-function shTrend(all, f, cfg) {
-  const rows = shFilter(all, f, true), bs = [...new Set(rows.map(r => r.batch))].sort().slice(-16);
-  if (!bs.length) return '<div class="empty">Belum ada data.</div>';
-  const pts = bs.map(b => { const c = shCalc(rows.filter(r => r.batch === b), cfg); return { b, c }; });
-  const W = 560, H = 170, L = 30, R = 10, T = 14, B = 26, x = i => L + (bs.length === 1 ? (W - L - R) / 2 : i * (W - L - R) / (bs.length - 1)), y = v => T + (100 - v) / 100 * (H - T - B);
-  const ln = pts.filter(p => p.c.skor !== null).map(p => `${x(pts.indexOf(p)).toFixed(1)},${y(p.c.skor).toFixed(1)}`).join(" ");
-  const sel = f.per.startsWith("b:") ? f.per.slice(2) : "";
-  const grid = [0, 25, 50, 75, 100].map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="${C.grid}"/><text x="${L - 6}" y="${y(v) + 3}" text-anchor="end" font-size="9" fill="${C.muted}">${v}</text>`).join("");
-  const bands = [[cfg.a, 100, "#e8f4ec"], [cfg.c, cfg.a, "#fbf3e4"], [0, cfg.c, "#fdecea"]].map(([a, b, col]) => `<rect x="${L}" width="${W - L - R}" y="${y(b)}" height="${y(a) - y(b)}" fill="${col}" opacity=".55"/>`).join("");
-  const dots = pts.map((p, i) => p.c.skor === null ? "" : `<circle cx="${x(i)}" cy="${y(p.c.skor)}" r="${p.b === sel ? 6 : 4}" fill="${SH_GCOL[shGrade(p.c.skor, cfg)]}" stroke="#fff" stroke-width="1.5"
-      data-ht="${esc(bFull(p.b))} · skor ${Math.round(p.c.skor)} (${shGrade(p.c.skor, cfg)})&#10;${SH_STEP.map((s, k) => s.label + " " + shPct(p.c.pct[k])).join(" · ")}"></circle>`).join("");
-  const labs = pts.map((p, i) => `<text x="${x(i)}" y="${H - 8}" text-anchor="middle" font-size="9.5" fill="${p.b === sel ? "currentColor" : C.muted}" font-weight="${p.b === sel ? 700 : 400}">${esc(bLabel(p.b))}</text>`).join("");
-  return `<div class="sh-trend"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Tren skor akurasi per batch">${bands}${grid}<polyline points="${ln}" fill="none" stroke="${C.pay}" stroke-width="2"/>${dots}${labs}</svg></div>
-    <div class="hd-legend" style="padding:0 16px 12px"><span><i style="background:#e8f4ec"></i>Grade A (≥${cfg.a})</span><span><i style="background:#fbf3e4"></i>B–C</span><span><i style="background:#fdecea"></i>D (&lt;${cfg.c})</span></div>`;
-}
-function shBranchTable(nb, fr, cfg) {
-  const tot = shCalc(fr, cfg);
+function shBranchTable(fr, cfg) {
+  const tot = shCalc(fr, cfg), brs = [...new Set(fr.map(r => r.br))].sort((a, b) => shBrOrder(a) - shBrOrder(b));
   const row = (name, c, cls) => `<tr${cls ? ` class="${cls}"` : ""}><td><b>${esc(name)}</b></td>${["out_wh", "in_prep", "out_prep", "in_kit", "out_kit", "in_plat", "ret"].map(k => `<td class="n">${c.t[k] ? shQ(c.t[k]) : "–"}</td>`).join("")}
     ${c.sel.map((v, i) => `<td class="n" style="color:${c.has ? shTone(c.pct[i], i, cfg) : "inherit"}">${c.has ? shQ(v) : "–"}<small class="muted"> ${c.has ? shPct(c.pct[i]) : ""}</small></td>`).join("")}
     <td class="n">${c.t.in_sk || c.t.out_sk ? shQ(c.sk) : "–"}</td><td class="n">${c.opGt || "–"}</td><td>${esc(c.worst < 0 ? "–" : SH_STEP[c.worst].label)}</td><td class="sh-note">${esc(c.notes.join(". "))}</td></tr>`;
   return `<div class="tw"><table class="sh-br"><thead><tr><th>Branch</th>${["Out WH", "In Prepare", "Out Prepare", "In Kitchen", "Out Kitchen", "In Plating", "Return"].map(h => `<th class="n">${h}</th>`).join("")}
     ${SH_STEP.map(s => `<th class="n" title="${esc(s.desc)}">Selisih ${esc(s.label)}</th>`).join("")}<th class="n">Selisih Stock Keeper</th><th class="n">Baris Out Prepare &gt; In Prepare</th><th>Pos terbesar</th><th>Catatan</th></tr></thead><tbody>
-    ${nb.out.map(o => row(o.br, o.c)).join("")}${nb.out.length > 1 ? row("Semua branch", tot, "tot") : ""}</tbody></table></div>`;
-}
-function shNilaiTable(nb, cfg) {
-  if (!nb.out.length) return '<div class="empty">Belum ada data.</div>';
-  return `<div class="tw"><table class="sh-nb"><thead><tr><th>Branch</th>${SH_STEP.map(s => `<th class="n">${esc(s.label)}</th>`).join("")}<th class="n">Skor akurasi</th><th class="n">Sesi diisi</th><th class="n">% sesi diisi</th><th class="n">% pos terisi</th><th class="n">Skor konsistensi</th><th class="n">Nilai akhir</th><th>Grade</th><th class="n">Peringkat</th><th>Catatan</th></tr></thead><tbody>
-    ${nb.out.slice().sort((a, b) => (a.rank || 99) - (b.rank || 99)).map(o => `<tr><td><b>${esc(o.br)}</b></td>${o.c.pct.map((p, i) => `<td class="n" style="color:${o.c.has ? shTone(p, i, cfg) : "inherit"}">${o.c.has ? shPct(p) : "–"}</td>`).join("")}
-      <td class="n">${o.ak === null ? "–" : o.ak.toLocaleString("id-ID")}</td><td class="n">${o.N}</td><td class="n">${shPct(o.pS)}</td><td class="n">${shPct(o.pP)}</td>
-      <td class="n">${o.ko === null ? "–" : o.ko.toLocaleString("id-ID")}</td><td class="n"><b>${o.na === null ? "–" : o.na.toLocaleString("id-ID")}</b></td><td>${shGradeTag(shGrade(o.na, cfg))}</td><td class="n">${o.rank}</td><td class="sh-note">${esc(o.notes.join(". "))}</td></tr>`).join("")}</tbody></table></div>`;
+    ${brs.map(b => row(b, shCalc(fr.filter(r => r.br === b), cfg))).join("")}${brs.length > 1 ? row("Semua branch", tot, "tot") : ""}</tbody></table></div>`;
 }
 const SH_DCOLS = ["Batch", "Hari", "Sesi", "Branch", "Kategori", "Item", "Out WH", "In Prepare", "Out Prepare", "In Kitchen", "Out Kitchen", "In Plating", "Return", "Susut Prepare", "Susut Masak", "Selisih W→P", "Selisih P→K", "Selisih M→P"];
 function shDetail(fr) {
@@ -295,22 +242,15 @@ function setShrink() {
   if (S.shCfg === null) return '<section class="panel"><div class="empty">Memuat…</div></section>';
   const inp = (id, v, extra) => `<input id="${id}" type="number" step="any" min="0" value="${esc(v)}" ${dis} style="max-width:110px" ${extra || ""}>`;
   return `<section class="panel"><header><h2>Shrinkage</h2>${adm ? '<button class="btn pri" id="shSave">Simpan</button>' : ""}</header><div class="body">
-    <p class="hint" style="margin-top:0">Dipakai tab Shrinkage di Main Dashboard. Setiap pos bernilai maksimal sesuai bobot. Selisih 0% dapat nilai penuh, makin besar selisih nilainya turun, dan di batas selisih nilainya 0. Pos tanpa input padahal ada barang masuk dihitung 100%.</p>
-    <h3 style="margin:14px 0 8px;font-size:14px">Batas selisih per pos (nilai pos jadi 0)</h3>
+    <p class="hint" style="margin-top:0">Batas selisih per pos untuk warna di tab Shrinkage: hijau di bawah separuh batas, kuning mendekati batas, merah di atas batas.</p>
     <div class="fgrid">${SH_STEP.map((s, i) => fld(s.label + " (%)", inp("shLim" + i, c.lim[i]) + `<small class="muted">${esc(s.desc)}</small>`)).join("")}</div>
-    <h3 style="margin:14px 0 8px;font-size:14px">Nilai & grade</h3>
-    <div class="fgrid">${fld("Bobot nilai per pos", inp("shBobot", c.bobot) + '<small class="muted">5 pos × bobot = skor maksimal</small>')}
-      ${fld("Grade A, skor minimal", inp("shA", c.a))}${fld("Grade B, skor minimal", inp("shB", c.b))}${fld("Grade C, skor minimal", inp("shC", c.c))}
-      ${fld("Bobot akurasi selisih (%)", inp("shWAk", c.wAk))}${fld("Bobot konsistensi pengisian (%)", inp("shWKo", c.wKo))}</div>
     <p class="hint">Data AppSheet dikirim dari spreadsheet "Rekap Hasil Appsheet Shrinkage" (menu Supabase Shrinkage) setiap pagi. Branch baru ditambahkan di daftar LOKASI pada skrip itu.</p></div></section>`;
 }
 document.addEventListener("click", async e => {
   const b = e.target.closest && e.target.closest("#shSave"); if (!b) return;
   const num = id => { const v = parseFloat($("#" + id).value); return isFinite(v) ? v : NaN; };
-  const c = { lim: SH_STEP.map((s, i) => num("shLim" + i)), bobot: num("shBobot"), a: num("shA"), b: num("shB"), c: num("shC"), wAk: num("shWAk"), wKo: num("shWKo") };
-  if (c.lim.some(v => !(v > 0)) || !(c.bobot > 0)) return toast("Batas selisih dan bobot harus lebih dari 0.");
-  if (!(c.a > c.b && c.b > c.c && c.c >= 0)) return toast("Batas grade harus A > B > C.");
-  if (Math.abs(c.wAk + c.wKo - 100) > 0.01) return toast("Bobot akurasi + konsistensi harus 100%.");
+  const c = { lim: SH_STEP.map((s, i) => num("shLim" + i)) };
+  if (c.lim.some(v => !(v > 0))) return toast("Batas selisih harus lebih dari 0.");
   b.disabled = true;
   try { await S.db.settingSet("shrink_cfg", JSON.stringify(c)); S.shCfg = c; toast("Pengaturan shrinkage tersimpan."); render(); }
   catch (er) { toast(er.message || String(er)); } finally { b.disabled = false; }
